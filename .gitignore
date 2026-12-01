@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Next.js
+.next/
+out/
+build/
+next-env.d.ts
+
+# Environment & Local Data
+.env
+*.db
+*.sqlite
+graphify-out/
+logs/

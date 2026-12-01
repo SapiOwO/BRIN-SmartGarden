@@ -1,0 +1,564 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Activity,
+  Eye,
+  EyeOff,
+  Moon,
+  OctagonAlert,
+  RefreshCw,
+  RotateCcw,
+  Sun,
+  Upload,
+  Usb,
+  Wifi,
+} from "lucide-react";
+import SceneViewer, { type BackgroundTheme } from "@/components/SceneViewer";
+
+const DEFAULT_ZOOM = 0.32;
+
+interface TelemetryState {
+  air_temp: number;
+  air_hum: number;
+  light_pct: number;
+  water_ph: number;
+  water_tds: number;
+  water_temp: number;
+  pump_1: number;
+  pump_2: number;
+  pump_3: number;
+}
+
+const INITIAL_TELEMETRY: TelemetryState = {
+  air_temp: 25.3,
+  air_hum: 58.0,
+  light_pct: 71,
+  water_ph: 6.1,
+  water_tds: 620,
+  water_temp: 23.4,
+  pump_1: 0,
+  pump_2: 0,
+  pump_3: 0,
+};
+
+function computeHealthScore(t: TelemetryState): number {
+  let score = 100;
+  if (t.water_ph < 5.5) score -= Math.min(40, (5.5 - t.water_ph) * 25);
+  else if (t.water_ph > 6.5) score -= Math.min(40, (t.water_ph - 6.5) * 25);
+  if (t.water_tds < 500) score -= Math.min(30, ((500 - t.water_tds) / 500) * 35);
+  else if (t.water_tds > 800) score -= Math.min(30, ((t.water_tds - 800) / 800) * 35);
+  if (t.water_temp > 28) score -= Math.min(30, (t.water_temp - 28) * 6);
+  return Math.max(0, Math.min(100, Math.round(score)));
+}
+
+export default function HomePage() {
+  const [modelUrl, setModelUrl] = useState<string | null>(null);
+  const [theme, setTheme] = useState<BackgroundTheme>("dark");
+  const [autoRotate, setAutoRotate] = useState<boolean>(false);
+  const [hudVisible, setHudVisible] = useState<boolean>(true);
+  const [telemetryOpen, setTelemetryOpen] = useState<boolean>(false);
+  const [isDragging, setIsDragging] = useState<boolean>(false);
+  const [zoom, setZoom] = useState<number>(DEFAULT_ZOOM);
+  const [growthStage, setGrowthStage] = useState<number>(3);
+  const [telemetry, setTelemetry] = useState<TelemetryState>(INITIAL_TELEMETRY);
+  const [pulseMs, setPulseMs] = useState<number>(3000);
+  const [wsConnected, setWsConnected] = useState<boolean>(false);
+  const [serialConnected, setSerialConnected] = useState<boolean>(false);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const activeObjectUrlRef = useRef<string | null>(null);
+  const serialWriterRef = useRef<WritableStreamDefaultWriter<Uint8Array> | null>(null);
+
+  const healthScore = useMemo(() => computeHealthScore(telemetry), [telemetry]);
+
+  const loadFile = useCallback((file: File) => {
+    const lower = file.name.toLowerCase();
+    if (!lower.endsWith(".glb") && !lower.endsWith(".gltf")) {
+      return;
+    }
+    if (activeObjectUrlRef.current) {
+      URL.revokeObjectURL(activeObjectUrlRef.current);
+    }
+    const objectUrl = URL.createObjectURL(file);
+    activeObjectUrlRef.current = objectUrl;
+    setModelUrl(objectUrl);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (activeObjectUrlRef.current) {
+        URL.revokeObjectURL(activeObjectUrlRef.current);
+      }
+    };
+  }, []);
+
+  const dispatchPump = async (target: "pump_1" | "pump_2" | "pump_3", duration: number) => {
+    const payload = { device_id: "ESP32-AMCS-01", action: "manual_pump", target, duration };
+    if (serialWriterRef.current) {
+      try {
+        const encoded = new TextEncoder().encode(JSON.stringify(payload) + "\n");
+        await serialWriterRef.current.write(encoded);
+      } catch {
+        // Ignore serial write errors
+      }
+    }
+    const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+    try {
+      await fetch(`${apiBase}/api/actuators/pump`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ device_id: "ESP32-AMCS-01", target, duration }),
+      });
+    } catch {
+      // Backend optional in offline demo mode
+    }
+  };
+
+  const stopAllPumps = async () => {
+    await Promise.all([
+      dispatchPump("pump_1", 0),
+      dispatchPump("pump_2", 0),
+      dispatchPump("pump_3", 0),
+    ]);
+  };
+
+  const connectWebSocket = () => {
+    const wsUrl = process.env.NEXT_PUBLIC_WS_URL || "ws://localhost:8000/ws/telemetry";
+    const ws = new WebSocket(wsUrl);
+    ws.onopen = () => setWsConnected(true);
+    ws.onclose = () => setWsConnected(false);
+    ws.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        setTelemetry((prev) => ({
+          ...prev,
+          air_temp: data.air_temp ?? prev.air_temp,
+          air_hum: data.air_hum ?? prev.air_hum,
+          light_pct: data.light_pct ?? prev.light_pct,
+          water_ph: data.water_ph ?? prev.water_ph,
+          water_tds: data.water_tds ?? prev.water_tds,
+          water_temp: data.water_temp ?? prev.water_temp,
+          pump_1: data.pump_1 ?? prev.pump_1,
+          pump_2: data.pump_2 ?? prev.pump_2,
+          pump_3: data.pump_3 ?? prev.pump_3,
+        }));
+      } catch {
+        // Ignore malformed frames
+      }
+    };
+  };
+
+  const connectWebSerial = async () => {
+    const nav = navigator as Navigator & {
+      serial?: {
+        requestPort: () => Promise<{
+          open: (opts: { baudRate: number }) => Promise<void>;
+          readable: ReadableStream<Uint8Array> | null;
+          writable: WritableStream<Uint8Array> | null;
+        }>;
+      };
+    };
+    if (!nav.serial) return;
+    try {
+      const port = await nav.serial.requestPort();
+      await port.open({ baudRate: 115200 });
+      setSerialConnected(true);
+      if (port.writable) {
+        serialWriterRef.current = port.writable.getWriter();
+      }
+      const reader = port.readable?.getReader();
+      if (!reader) return;
+      const decoder = new TextDecoder();
+      let buffer = "";
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) {
+          if (!line.trim().startsWith("{")) continue;
+          try {
+            const data = JSON.parse(line);
+            setTelemetry((prev) => ({ ...prev, ...data }));
+          } catch {
+            // Ignore partial JSON line
+          }
+        }
+      }
+    } catch {
+      setSerialConnected(false);
+    }
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) loadFile(file);
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) loadFile(file);
+  };
+
+  const handleZoomSync = useCallback((nextZoom: number) => {
+    setZoom(nextZoom);
+  }, []);
+
+  const isLight = theme === "light";
+
+  return (
+    <main
+      className={`relative h-screen w-screen overflow-hidden select-none transition-colors duration-300 ${
+        isLight ? "bg-[#f4f4f5]" : "bg-[#090b0f]"
+      }`}
+      onDragOver={(e) => {
+        e.preventDefault();
+        setIsDragging(true);
+      }}
+      onDragLeave={() => setIsDragging(false)}
+      onDrop={handleDrop}
+    >
+      {/* Full-screen 3D Viewport */}
+      <div className="h-full w-full">
+        <SceneViewer
+          modelUrl={modelUrl}
+          theme={theme}
+          autoRotate={autoRotate}
+          zoom={zoom}
+          growthStage={growthStage}
+          healthScore={healthScore}
+          onZoomSync={handleZoomSync}
+        />
+      </div>
+
+      {/* Drag & Drop Overlay */}
+      {isDragging && (
+        <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center border-2 border-dashed border-emerald-400/70 bg-emerald-950/30 backdrop-blur-xs">
+          <div className="rounded-xl border border-emerald-400/40 bg-zinc-900/90 px-6 py-4 text-center shadow-2xl">
+            <p className="text-sm font-medium text-emerald-300">
+              Drop your .glb or .gltf model to preview
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Top-right minimalist toolbar + HUD toggle */}
+      <div className="absolute top-4 right-4 z-20 flex items-center gap-2">
+        {hudVisible && (
+          <div
+            className={`flex items-center gap-1 rounded-2xl border p-1 shadow-xl backdrop-blur-md ${
+              isLight
+                ? "border-black/10 bg-white/75 text-zinc-700"
+                : "border-white/10 bg-zinc-950/65 text-zinc-300"
+            }`}
+          >
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".glb,.gltf"
+              onChange={handleFileChange}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              title="Load .GLB / .GLTF"
+              className={`flex items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 text-xs font-medium transition ${
+                isLight
+                  ? "bg-emerald-600 text-white hover:bg-emerald-700"
+                  : "bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30"
+              }`}
+            >
+              <Upload className="h-3.5 w-3.5" />
+              <span>.GLB</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTelemetryOpen((v) => !v)}
+              title="Toggle Telemetry HUD"
+              className={`flex h-7 w-7 items-center justify-center rounded-[10px] transition ${
+                telemetryOpen
+                  ? isLight
+                    ? "bg-black/10 text-zinc-950"
+                    : "bg-white/15 text-white"
+                  : isLight
+                    ? "hover:bg-black/5 hover:text-zinc-950"
+                    : "hover:bg-white/10 hover:text-white"
+              }`}
+            >
+              <Activity className="h-3.5 w-3.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTheme(isLight ? "dark" : "light")}
+              title={isLight ? "Switch to Dark" : "Switch to Light"}
+              className={`flex h-7 w-7 items-center justify-center rounded-[10px] transition ${
+                isLight
+                  ? "hover:bg-black/5 hover:text-zinc-950"
+                  : "hover:bg-white/10 hover:text-white"
+              }`}
+            >
+              {isLight ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setAutoRotate((prev) => !prev)}
+              title="Toggle Auto-Rotate"
+              className={`flex h-7 w-7 items-center justify-center rounded-[10px] transition ${
+                autoRotate
+                  ? isLight
+                    ? "bg-black/10 text-zinc-950"
+                    : "bg-white/15 text-white"
+                  : isLight
+                    ? "hover:bg-black/5 hover:text-zinc-950"
+                    : "hover:bg-white/10 hover:text-white"
+              }`}
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${autoRotate ? "animate-spin" : ""}`} />
+            </button>
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={() => setHudVisible((v) => !v)}
+          title={hudVisible ? "Hide HUD" : "Show HUD"}
+          className={`flex h-9 w-9 items-center justify-center rounded-xl border backdrop-blur-md transition ${
+            isLight
+              ? "border-black/10 bg-white/75 text-zinc-700 hover:border-black/20 hover:text-zinc-950"
+              : "border-white/10 bg-zinc-950/65 text-zinc-300 hover:border-white/20 hover:text-white"
+          }`}
+        >
+          {hudVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+        </button>
+      </div>
+
+      {/* Collapsible Telemetry & Actuator HUD (top-left) */}
+      {hudVisible && telemetryOpen && (
+        <aside
+          className={`absolute top-4 left-4 z-20 w-72 rounded-2xl border p-3.5 text-xs shadow-2xl backdrop-blur-md ${
+            isLight
+              ? "border-black/10 bg-white/80 text-zinc-800"
+              : "border-white/10 bg-zinc-950/75 text-zinc-200"
+          }`}
+        >
+          <div className="mb-2.5 flex items-center justify-between">
+            <span className="font-semibold tracking-wide uppercase">Telemetry</span>
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                healthScore >= 80
+                  ? "bg-emerald-500/20 text-emerald-400"
+                  : healthScore >= 50
+                    ? "bg-amber-500/20 text-amber-400"
+                    : "bg-red-500/20 text-red-400"
+              }`}
+            >
+              Health {healthScore}%
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+            <div className="rounded-lg bg-white/5 px-2 py-1">Air: {telemetry.air_temp}°C</div>
+            <div className="rounded-lg bg-white/5 px-2 py-1">RH: {telemetry.air_hum}%</div>
+            <div className="rounded-lg bg-white/5 px-2 py-1">Light: {telemetry.light_pct}%</div>
+            <div className="rounded-lg bg-white/5 px-2 py-1">H2O: {telemetry.water_temp}°C</div>
+            <div className="rounded-lg bg-white/5 px-2 py-1">pH: {telemetry.water_ph}</div>
+            <div className="rounded-lg bg-white/5 px-2 py-1">TDS: {telemetry.water_tds} ppm</div>
+          </div>
+
+          <div className="mt-3 space-y-2 border-t border-white/10 pt-2.5">
+            <label className="flex items-center justify-between text-[11px]">
+              <span>Stage ({growthStage}/4)</span>
+              <input
+                type="range"
+                min={1}
+                max={4}
+                step={1}
+                value={growthStage}
+                onChange={(e) => setGrowthStage(Number(e.target.value))}
+                className="w-28 accent-emerald-500"
+              />
+            </label>
+            <label className="flex items-center justify-between text-[11px]">
+              <span>Sim pH ({telemetry.water_ph.toFixed(1)})</span>
+              <input
+                type="range"
+                min={4.0}
+                max={8.5}
+                step={0.1}
+                value={telemetry.water_ph}
+                onChange={(e) =>
+                  setTelemetry((p) => ({ ...p, water_ph: Number(e.target.value) }))
+                }
+                className="w-28 accent-emerald-500"
+              />
+            </label>
+            <label className="flex items-center justify-between text-[11px]">
+              <span>Sim TDS ({telemetry.water_tds})</span>
+              <input
+                type="range"
+                min={100}
+                max={1200}
+                step={10}
+                value={telemetry.water_tds}
+                onChange={(e) =>
+                  setTelemetry((p) => ({ ...p, water_tds: Number(e.target.value) }))
+                }
+                className="w-28 accent-emerald-500"
+              />
+            </label>
+            <label className="flex items-center justify-between text-[11px]">
+              <span>Sim H2O ({telemetry.water_temp.toFixed(1)}°C)</span>
+              <input
+                type="range"
+                min={18}
+                max={34}
+                step={0.5}
+                value={telemetry.water_temp}
+                onChange={(e) =>
+                  setTelemetry((p) => ({ ...p, water_temp: Number(e.target.value) }))
+                }
+                className="w-28 accent-emerald-500"
+              />
+            </label>
+          </div>
+
+          {/* Actuator Controls */}
+          <div className="mt-3 border-t border-white/10 pt-2.5">
+            <div className="mb-1.5 flex items-center justify-between text-[11px]">
+              <span className="font-medium">Actuators</span>
+              <div className="flex gap-1">
+                {[1000, 3000, 5000].map((ms) => (
+                  <button
+                    key={ms}
+                    type="button"
+                    onClick={() => setPulseMs(ms)}
+                    className={`rounded px-1.5 py-0.5 text-[10px] ${
+                      pulseMs === ms ? "bg-emerald-500/30 text-emerald-300" : "bg-white/5"
+                    }`}
+                  >
+                    {ms / 1000}s
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => dispatchPump("pump_1", pulseMs)}
+                className="rounded-lg bg-white/10 py-1 font-medium hover:bg-white/15"
+              >
+                P1: pH+
+              </button>
+              <button
+                type="button"
+                onClick={() => dispatchPump("pump_2", pulseMs)}
+                className="rounded-lg bg-white/10 py-1 font-medium hover:bg-white/15"
+              >
+                P2: pH-
+              </button>
+              <button
+                type="button"
+                onClick={() => dispatchPump("pump_3", pulseMs)}
+                className="rounded-lg bg-white/10 py-1 font-medium hover:bg-white/15"
+              >
+                P3: Nutr
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={stopAllPumps}
+              className="mt-1.5 flex w-full items-center justify-center gap-1 rounded-lg bg-red-500/20 py-1 text-[11px] font-semibold text-red-300 hover:bg-red-500/30"
+            >
+              <OctagonAlert className="h-3 w-3" />
+              <span>STOP ALL</span>
+            </button>
+          </div>
+
+          <div className="mt-3 flex gap-1.5">
+            <button
+              type="button"
+              onClick={connectWebSerial}
+              className={`flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-medium transition ${
+                serialConnected
+                  ? "bg-emerald-500/25 text-emerald-300"
+                  : "bg-white/10 hover:bg-white/15"
+              }`}
+            >
+              <Usb className="h-3 w-3" />
+              <span>Serial</span>
+            </button>
+            <button
+              type="button"
+              onClick={connectWebSocket}
+              className={`flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-medium transition ${
+                wsConnected
+                  ? "bg-emerald-500/25 text-emerald-300"
+                  : "bg-white/10 hover:bg-white/15"
+              }`}
+            >
+              <Wifi className="h-3 w-3" />
+              <span>WS</span>
+            </button>
+          </div>
+        </aside>
+      )}
+
+      {/* Left-edge vertical line slider (Zoom In / Out) + minimal icon-only reset */}
+      {hudVisible && (
+        <div className="absolute top-1/2 left-4 z-20 flex -translate-y-1/2 flex-col items-center gap-3">
+          <div
+            className="group relative flex h-44 w-6 items-center justify-center"
+            title="Zoom"
+          >
+            <div
+              className={`pointer-events-none relative h-full w-[2px] rounded-full transition-all duration-200 group-hover:w-1.5 ${
+                isLight
+                  ? "bg-black/20 group-hover:bg-black/40"
+                  : "bg-white/20 group-hover:bg-white/40"
+              }`}
+            >
+              <div
+                className={`absolute left-1/2 h-2.5 w-2.5 -translate-x-1/2 translate-y-1/2 rounded-full transition-transform duration-150 group-hover:scale-125 ${
+                  isLight ? "bg-zinc-900" : "bg-white"
+                }`}
+                style={{ bottom: `${(1 - zoom) * 100}%` }}
+              />
+            </div>
+            <input
+              type="range"
+              aria-label="Camera zoom"
+              min={0}
+              max={1}
+              step={0.01}
+              value={1 - zoom}
+              onChange={(e) => setZoom(1 - parseFloat(e.target.value))}
+              className="absolute h-44 w-6 cursor-ns-resize opacity-0"
+              style={{ writingMode: "vertical-lr", direction: "rtl" }}
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setZoom(DEFAULT_ZOOM)}
+            title="Reset zoom"
+            className={`transition ${
+              isLight
+                ? "text-zinc-500 hover:text-zinc-950"
+                : "text-zinc-500 hover:text-white"
+            }`}
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+    </main>
+  );
+}
