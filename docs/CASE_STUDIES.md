@@ -139,4 +139,5 @@ A schema mismatch would have made every HUD pump command a silent no-op and drop
 - Replaced the firmware with the bench-verified HMI plus a non-blocking relay engine (`pumpOffAt[]`), a dependency-free JSON command parser, and compact telemetry (`null` instead of `NaN`).
 - Added `normalize_firmware_telemetry()`, `to_firmware_command()`, and `stop_all_firmware_command()`; `serial_bridge.parse_serial_line()` now separates telemetry, acks, and noise.
 - Added `POST /api/actuators/stop-all`, lowered `MAX_PUMP_DURATION_MS` to `30_000`, and rewired the HUD (`mergeTelemetry`, `{"cmd":"PUMP"}`, `{"cmd":"STOP_ALL"}`).
+- Documented physical optocoupler relay isolation: jumpers `S1–S4` set to `L` (Active-LOW), `COM1–COM3` bridged to external battery `+`, `NO1–NO3` wired to Kamoer pump `+` leads, `NC1–NC3` & Channel 4 empty, and all pump `-` leads tied directly to external battery `-` outside the relay board.
 - Added unit tests for normalization, command translation, serial line classification, and the stop-all endpoint.

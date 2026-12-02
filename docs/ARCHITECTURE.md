@@ -55,7 +55,7 @@ flowchart LR
 | `LDR (4-pin)` | `GPIO 34` | `LDR_INVERT = true`, 0–100% |
 | `DS18B20` | `GPIO 4` | 1-Wire with `4.0 kΩ` pull-up to `3.3V` |
 | `ADS1115` | `I2C 0x48` (`SDA=21, SCL=22`) | 8× oversampling (`A0=pH`, `A1=TDS`, `A2=Turbidity?`) |
-| `Relays (Active-LOW)` | `GPIO 25, 26, 27, 14` | `pump_1..4` (`HIGH` before `OUTPUT`) |
+| `Relays (Active-LOW)` | `GPIO 25, 26, 27, 14` | `pump_1..4` (`HIGH` before `OUTPUT`); jumpers `S1–S4` set to `L`. `COM1–COM3` bridged to external battery `+`, `NO1–NO3` wired to Kamoer pump `+` leads, `NC1–NC3` & Ch 4 empty, all pump `-` leads tied directly to external battery `-` |
 | `ST7735S TFT` | `VSPI` (`15, 16, 17, 23, 18`) | `160×128` NVS-persisted rotation |
 
 ## 4. Edge Case Mitigation Matrix
