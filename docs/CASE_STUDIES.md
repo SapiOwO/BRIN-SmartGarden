@@ -103,6 +103,9 @@ Local Windows PostgreSQL 18 has `pgvector 0.8.7` without `timescaledb`, and repe
 ### 6. How
 Wrapped `create_hypertable` in `DO $$ ... EXCEPTION $$`, auto-detected `timescaledb` in `pg_extension` with `date_trunc` fallback, and added Draco/Meshopt + `disposeObject3D()` in `SceneViewer.tsx`.
 
+> [!NOTE]
+> **TimescaleDB Sensitivity Reminder:** `timescaledb` in `shared_preload_libraries` is strictly coupled to the exact PostgreSQL major version. A mismatched `timescaledb.dll` (or leftover `timescaledb.*` tuning keys in `postgresql.conf`) will prevent the entire PostgreSQL service from booting. Keep native Windows PostgreSQL free of `timescaledb` in `shared_preload_libraries` and use Docker (`timescale/timescaledb-ha:pg16`) when TimescaleDB hypertables are needed.
+
 ---
 
 ## CS-06: All-In-One Release & GHCR Alignment
