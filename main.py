@@ -1,4 +1,4 @@
-"""Unified single-terminal launcher for SmartGarden-BRIN-DigitalTwin."""
+"""Unified single-terminal launcher for BRIN-SmartGarden."""
 from __future__ import annotations
 
 import argparse

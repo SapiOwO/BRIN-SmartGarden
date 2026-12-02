@@ -12,9 +12,9 @@ except ImportError:  # pragma: no cover
 
 from backend.config import MQTT_BROKER, MQTT_ENABLED, MQTT_PORT
 from backend.services.timescaledb_service import (
-    PumpCommand,
     TelemetryPayload,
     insert_telemetry,
+    normalize_firmware_telemetry,
 )
 
 logger = logging.getLogger(__name__)
@@ -54,12 +54,12 @@ class MqttBridge:
             self._client.disconnect()
             self._client = None
 
-    def publish_command(self, device_id: str, command: PumpCommand) -> bool:
-        """Publish a validated command payload to brin/water/{device_id}/down/cmd."""
+    def publish_command(self, device_id: str, command: dict) -> bool:
+        """Publish a firmware-format command to brin/water/{device_id}/down/cmd."""
         if self._client is None:
             return False
         topic = f"brin/water/{device_id}/down/cmd"
-        payload = command.model_dump_json()
+        payload = json.dumps(command, separators=(",", ":"))
         info = self._client.publish(topic, payload, qos=1)
         return info.rc == 0
 
@@ -70,7 +70,7 @@ class MqttBridge:
     def _handle_message(self, client, userdata, msg) -> None:
         try:
             raw = json.loads(msg.payload.decode("utf-8"))
-            payload = TelemetryPayload.model_validate(raw)
+            payload = normalize_firmware_telemetry(raw)
             insert_telemetry(payload)
             if self._on_telemetry is not None:
                 self._on_telemetry(payload)

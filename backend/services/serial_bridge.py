@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
-from typing import Callable
+from typing import Any, Callable
 
 try:
     import serial
@@ -12,13 +12,36 @@ except ImportError:  # pragma: no cover
     serial = None  # type: ignore
 
 from backend.config import SERIAL_BAUD, SERIAL_PORT
+from backend.services.raw_logger import log_raw_event
 from backend.services.timescaledb_service import (
-    PumpCommand,
     TelemetryPayload,
     insert_telemetry,
+    normalize_firmware_telemetry,
 )
 
 logger = logging.getLogger(__name__)
+
+
+def parse_serial_line(raw_line: str) -> tuple[str, dict[str, Any] | None]:
+    """Classify a serial line as 'telemetry', 'ack', or 'ignore'.
+
+    Telemetry frames carry sensor keys, ack frames carry an "ack" key, and anything
+    else (boot noise, partial lines, invalid JSON) is ignored.
+    """
+    line = raw_line.strip()
+    if not line.startswith("{"):
+        return "ignore", None
+    try:
+        data = json.loads(line)
+    except json.JSONDecodeError:
+        return "ignore", None
+    if not isinstance(data, dict):
+        return "ignore", None
+    if "ack" in data:
+        return "ack", data
+    if any(key in data for key in ("temp", "ph", "relays", "air_temp", "water_ph")):
+        return "telemetry", data
+    return "ignore", None
 
 
 class SerialBridge:
@@ -50,24 +73,25 @@ class SerialBridge:
             self._ser.close()
             self._ser = None
 
-    def send_command(self, command: PumpCommand) -> bool:
-        """Write a newline-delimited JSON command to the ESP32 over USB Serial."""
+    def send_command(self, command: dict[str, Any]) -> bool:
+        """Write a newline-delimited firmware JSON command (e.g. {"cmd":"PUMP",...})."""
         if self._ser is None or not self._ser.is_open:
             return False
-        line = command.model_dump_json() + "\n"
+        line = json.dumps(command, separators=(",", ":")) + "\n"
         self._ser.write(line.encode("utf-8"))
         return True
 
     def _read_loop(self) -> None:
         while not self._stop_event.is_set() and self._ser is not None:
             try:
-                raw_line = self._ser.readline().decode("utf-8", errors="ignore").strip()
-                if not raw_line or not raw_line.startswith("{"):
-                    continue
-                data = json.loads(raw_line)
-                payload = TelemetryPayload.model_validate(data)
-                insert_telemetry(payload)
-                if self._on_telemetry is not None:
-                    self._on_telemetry(payload)
+                raw_line = self._ser.readline().decode("utf-8", errors="ignore")
+                kind, data = parse_serial_line(raw_line)
+                if kind == "ack" and data is not None:
+                    log_raw_event("serial_ack", data)
+                elif kind == "telemetry" and data is not None:
+                    payload = normalize_firmware_telemetry(data)
+                    insert_telemetry(payload)
+                    if self._on_telemetry is not None:
+                        self._on_telemetry(payload)
             except Exception as exc:
                 logger.debug("Serial parse skip: %s", exc)

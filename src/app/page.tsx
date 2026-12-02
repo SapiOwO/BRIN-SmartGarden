@@ -42,6 +42,30 @@ const INITIAL_TELEMETRY: TelemetryState = {
   pump_3: 0,
 };
 
+/**
+ * Merges a telemetry frame into HUD state. Accepts both the raw firmware schema
+ * (temp, hum, light, ph, tds, relays[]) and the normalized backend schema
+ * (air_temp, water_ph, pump_1...). JSON null values keep the previous reading.
+ */
+function mergeTelemetry(prev: TelemetryState, d: Record<string, unknown>): TelemetryState {
+  const num = (v: unknown, fallback: number) =>
+    typeof v === "number" && Number.isFinite(v) ? v : fallback;
+  const relays = Array.isArray(d.relays) ? (d.relays as unknown[]) : null;
+  const relay = (i: number, key: string, fallback: number) =>
+    relays ? num(relays[i], fallback) : num(d[key], fallback);
+  return {
+    air_temp: num(d.air_temp ?? d.temp, prev.air_temp),
+    air_hum: num(d.air_hum ?? d.hum, prev.air_hum),
+    light_pct: num(d.light_pct ?? d.light, prev.light_pct),
+    water_ph: num(d.water_ph ?? d.ph, prev.water_ph),
+    water_tds: num(d.water_tds ?? d.tds, prev.water_tds),
+    water_temp: num(d.water_temp, prev.water_temp),
+    pump_1: relay(0, "pump_1", prev.pump_1),
+    pump_2: relay(1, "pump_2", prev.pump_2),
+    pump_3: relay(2, "pump_3", prev.pump_3),
+  };
+}
+
 function computeHealthScore(t: TelemetryState): number {
   let score = 100;
   if (t.water_ph < 5.5) score -= Math.min(40, (5.5 - t.water_ph) * 25);
@@ -93,16 +117,20 @@ export default function HomePage() {
     };
   }, []);
 
-  const dispatchPump = async (target: "pump_1" | "pump_2" | "pump_3", duration: number) => {
-    const payload = { device_id: "ESP32-AMCS-01", action: "manual_pump", target, duration };
-    if (serialWriterRef.current) {
-      try {
-        const encoded = new TextEncoder().encode(JSON.stringify(payload) + "\n");
-        await serialWriterRef.current.write(encoded);
-      } catch {
-        // Ignore serial write errors
-      }
+  const writeSerialCommand = async (command: Record<string, unknown>) => {
+    if (!serialWriterRef.current) return;
+    try {
+      const encoded = new TextEncoder().encode(JSON.stringify(command) + "\n");
+      await serialWriterRef.current.write(encoded);
+    } catch {
+      // Ignore serial write errors
     }
+  };
+
+  const dispatchPump = async (target: "pump_1" | "pump_2" | "pump_3", duration: number) => {
+    // Firmware wire format: {"cmd":"PUMP","channel":1,"duration_ms":3000} (0 stops the channel)
+    const channel = Number(target.split("_")[1]);
+    await writeSerialCommand({ cmd: "PUMP", channel, duration_ms: duration });
     const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
     try {
       await fetch(`${apiBase}/api/actuators/pump`, {
@@ -116,11 +144,13 @@ export default function HomePage() {
   };
 
   const stopAllPumps = async () => {
-    await Promise.all([
-      dispatchPump("pump_1", 0),
-      dispatchPump("pump_2", 0),
-      dispatchPump("pump_3", 0),
-    ]);
+    await writeSerialCommand({ cmd: "STOP_ALL" });
+    const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+    try {
+      await fetch(`${apiBase}/api/actuators/stop-all`, { method: "POST" });
+    } catch {
+      // Backend optional in offline demo mode
+    }
   };
 
   const connectWebSocket = () => {
@@ -131,18 +161,7 @@ export default function HomePage() {
     ws.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
-        setTelemetry((prev) => ({
-          ...prev,
-          air_temp: data.air_temp ?? prev.air_temp,
-          air_hum: data.air_hum ?? prev.air_hum,
-          light_pct: data.light_pct ?? prev.light_pct,
-          water_ph: data.water_ph ?? prev.water_ph,
-          water_tds: data.water_tds ?? prev.water_tds,
-          water_temp: data.water_temp ?? prev.water_temp,
-          pump_1: data.pump_1 ?? prev.pump_1,
-          pump_2: data.pump_2 ?? prev.pump_2,
-          pump_3: data.pump_3 ?? prev.pump_3,
-        }));
+        setTelemetry((prev) => mergeTelemetry(prev, data));
       } catch {
         // Ignore malformed frames
       }
@@ -181,7 +200,9 @@ export default function HomePage() {
           if (!line.trim().startsWith("{")) continue;
           try {
             const data = JSON.parse(line);
-            setTelemetry((prev) => ({ ...prev, ...data }));
+            if (data && typeof data === "object" && !("ack" in data)) {
+              setTelemetry((prev) => mergeTelemetry(prev, data));
+            }
           } catch {
             // Ignore partial JSON line
           }

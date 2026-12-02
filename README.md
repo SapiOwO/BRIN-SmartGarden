@@ -41,9 +41,9 @@
 ## 🗂️ Project Repository Architecture
 
 ```text
-SmartGarden-BRIN-DigitalTwin/
+BRIN-SmartGarden/
 ├── backend/
-│   ├── app.py                        <-- FastAPI server, WebSockets, /api/actuators/pump, /api/system/check-update
+│   ├── app.py                        <-- FastAPI server, WebSockets, /api/actuators/pump, /api/actuators/stop-all, /api/system/check-update
 │   ├── config.py                     <-- Local-First PG18 (5432) & optional MQTT configuration
 │   ├── requirements.txt
 │   ├── services/
@@ -66,7 +66,7 @@ SmartGarden-BRIN-DigitalTwin/
 │   └── components/
 │       └── SceneViewer.tsx           <-- R3F Canvas, Draco/Meshopt .glb loader, VRAM .dispose(), 4-stage shader
 ├── firmware/
-│   └── AMCS-DigitalTwin.ino          <-- ESP32 DevKitC V4 firmware (DHT11, LDR, DS18B20, ADS1115, Relays)
+│   └── AMCS-DigitalTwin.ino          <-- ESP32 firmware: TFT/keypad HMI + 115200 bps JSON Serial (PUMP / STOP_ALL, 30 s cap)
 ├── db/
 │   └── init.sql                      <-- PostgreSQL 18 + pgvector + graceful TimescaleDB hypertables
 ├── mosquitto/

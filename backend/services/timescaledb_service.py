@@ -49,12 +49,58 @@ class PumpCommand(BaseModel):
 
 
 def validate_pump_command(target: str, duration: int) -> PumpCommand:
-    """Validate pump target and enforce [0, 7200000] ms safety cap."""
+    """Validate pump target and enforce the [0, MAX_PUMP_DURATION_MS] safety cap."""
     if target not in VALID_PUMP_TARGETS:
         raise ValueError(f"Invalid pump target '{target}'. Must be one of {sorted(VALID_PUMP_TARGETS)}.")
     if duration < 0 or duration > MAX_PUMP_DURATION_MS:
         raise ValueError(f"Duration {duration} ms exceeds safety bounds [0, {MAX_PUMP_DURATION_MS}].")
     return PumpCommand(action="manual_pump", target=target, duration=duration)
+
+
+def to_firmware_command(command: PumpCommand) -> dict[str, Any]:
+    """Translate a validated PumpCommand into the firmware wire format.
+
+    Example: pump_1 / 3000 ms -> {"cmd": "PUMP", "channel": 1, "duration_ms": 3000}.
+    A duration of 0 stops only that channel on the ESP32.
+    """
+    channel = int(command.target.split("_")[1])
+    return {"cmd": "PUMP", "channel": channel, "duration_ms": command.duration}
+
+
+def stop_all_firmware_command() -> dict[str, Any]:
+    """Return the firmware wire format for an immediate all-relay stop."""
+    return {"cmd": "STOP_ALL"}
+
+
+def normalize_firmware_telemetry(raw: dict[str, Any], device_id: str = "ESP32-AMCS-01") -> TelemetryPayload:
+    """Convert a firmware frame (or an already-normalized frame) into TelemetryPayload.
+
+    Firmware keys: temp, hum, light, water_temp, ph, tds, raw_ph_v, raw_tds_v, relays[4].
+    JSON null values are preserved as None so missing sensors never break ingestion.
+    """
+    if "air_temp" in raw or "water_ph" in raw:
+        return TelemetryPayload.model_validate({"device_id": device_id, **raw})
+
+    relays = raw.get("relays") or [0, 0, 0, 0]
+    relays = (list(relays) + [0, 0, 0, 0])[:4]
+    raw_ph_v = raw.get("raw_ph_v")
+    light = raw.get("light")
+    return TelemetryPayload(
+        device_id=raw.get("device_id", device_id),
+        air_temp=raw.get("temp"),
+        air_hum=raw.get("hum"),
+        light_pct=None if light is None else int(round(light)),
+        water_ph=raw.get("ph"),
+        water_tds=raw.get("tds"),
+        water_temp=raw.get("water_temp"),
+        raw_ph_mv=None if raw_ph_v is None else round(raw_ph_v * 1000.0, 1),
+        raw_tds_v=raw.get("raw_tds_v"),
+        pump_1=int(relays[0]),
+        pump_2=int(relays[1]),
+        pump_3=int(relays[2]),
+        pump_4=int(relays[3]),
+        mode="usb_serial",
+    )
 
 
 def compute_nernst_ph(
@@ -92,7 +138,7 @@ def insert_telemetry(payload: TelemetryPayload) -> bool:
         );
     """
     try:
-        with psycopg.connect(DATABASE_URL) as conn:
+        with psycopg.connect(DATABASE_URL, connect_timeout=2) as conn:
             with conn.cursor() as cur:
                 cur.execute(sql, payload.model_dump())
             conn.commit()
@@ -113,7 +159,7 @@ def fetch_latest_telemetry(device_id: str = "ESP32-AMCS-01") -> dict[str, Any] |
         LIMIT 1;
     """
     try:
-        with psycopg.connect(DATABASE_URL, row_factory=dict_row) as conn:
+        with psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=2) as conn:
             with conn.cursor() as cur:
                 cur.execute(sql, (device_id,))
                 return cur.fetchone()

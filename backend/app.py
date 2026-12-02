@@ -23,6 +23,8 @@ from backend.services.timescaledb_service import (
     fetch_latest_telemetry,
     fetch_telemetry_history,
     insert_telemetry,
+    stop_all_firmware_command,
+    to_firmware_command,
     validate_pump_command,
 )
 
@@ -177,12 +179,26 @@ def send_pump_command(req: PumpOverrideRequest) -> dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    log_raw_event("actuator_command", {"device_id": req.device_id, **cmd.model_dump()})
-    sent_mqtt = mqtt_bridge.publish_command(req.device_id, cmd)
-    sent_serial = serial_bridge.send_command(cmd)
+    fw_cmd = to_firmware_command(cmd)
+    log_raw_event("actuator_command", {"device_id": req.device_id, **fw_cmd})
+    sent_mqtt = mqtt_bridge.publish_command(req.device_id, fw_cmd)
+    sent_serial = serial_bridge.send_command(fw_cmd)
     return {
         "status": "dispatched",
-        "command": cmd.model_dump(),
+        "command": fw_cmd,
+        "transports": {"mqtt": sent_mqtt, "serial": sent_serial},
+    }
+
+
+@app.post("/api/actuators/stop-all")
+def stop_all_pumps(device_id: str = "ESP32-AMCS-01") -> dict[str, Any]:
+    fw_cmd = stop_all_firmware_command()
+    log_raw_event("actuator_command", {"device_id": device_id, **fw_cmd})
+    sent_mqtt = mqtt_bridge.publish_command(device_id, fw_cmd)
+    sent_serial = serial_bridge.send_command(fw_cmd)
+    return {
+        "status": "dispatched",
+        "command": fw_cmd,
         "transports": {"mqtt": sent_mqtt, "serial": sent_serial},
     }
 

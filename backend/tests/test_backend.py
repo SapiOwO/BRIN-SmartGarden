@@ -6,10 +6,14 @@ from backend.app import app
 from backend.config import MAX_PUMP_DURATION_MS
 from backend.services.analysis_engine import evaluate_hydroponic_health
 from backend.services.raw_logger import log_raw_event
+from backend.services.serial_bridge import parse_serial_line
 from backend.services.timescaledb_service import (
     TelemetryPayload,
     build_history_query,
     compute_nernst_ph,
+    normalize_firmware_telemetry,
+    stop_all_firmware_command,
+    to_firmware_command,
     validate_pump_command,
 )
 
@@ -56,7 +60,7 @@ def test_pump_command_safety_bounds():
     stop_cmd = validate_pump_command("pump_2", 0)
     assert stop_cmd.duration == 0
 
-    # Exceeding 7,200,000 ms must raise ValueError
+    # Exceeding the 30,000 ms firmware ceiling must raise ValueError
     with pytest.raises(ValueError):
         validate_pump_command("pump_1", MAX_PUMP_DURATION_MS + 1)
 
@@ -120,3 +124,44 @@ def test_system_check_update_endpoint():
     assert "current_version" in body
     assert "latest_version" in body
     assert "update_available" in body
+
+
+def test_firmware_telemetry_normalization_with_nulls():
+    frame = {
+        "temp": 25.0, "hum": None, "light": 71.4, "water_temp": None,
+        "ph": 6.86, "tds": 120.0, "raw_ph_v": 1.5, "raw_tds_v": 0.15,
+        "relays": [1, 0, 0, 0],
+    }
+    payload = normalize_firmware_telemetry(frame)
+    assert payload.air_temp == 25.0
+    assert payload.air_hum is None
+    assert payload.water_temp is None
+    assert payload.light_pct == 71
+    assert payload.raw_ph_mv == 1500.0
+    assert payload.pump_1 == 1 and payload.pump_2 == 0
+    assert payload.turbidity is None
+    assert payload.mode == "usb_serial"
+
+
+def test_firmware_command_translation():
+    assert to_firmware_command(validate_pump_command("pump_2", 3000)) == {
+        "cmd": "PUMP", "channel": 2, "duration_ms": 3000,
+    }
+    assert to_firmware_command(validate_pump_command("pump_1", 0))["duration_ms"] == 0
+    assert stop_all_firmware_command() == {"cmd": "STOP_ALL"}
+    # 30 s firmware ceiling is enforced by the backend as well
+    with pytest.raises(ValueError):
+        validate_pump_command("pump_1", 30_001)
+
+
+def test_serial_line_classification():
+    assert parse_serial_line('{"temp":25.0,"ph":6.8,"relays":[0,0,0,0]}')[0] == "telemetry"
+    assert parse_serial_line('{"ack":"STOP_ALL","relays":[0,0,0,0]}')[0] == "ack"
+    assert parse_serial_line("ets Jul 29 boot noise")[0] == "ignore"
+    assert parse_serial_line('{"temp":25.0,')[0] == "ignore"
+
+
+def test_stop_all_endpoint():
+    res = client.post("/api/actuators/stop-all")
+    assert res.status_code == 200
+    assert res.json()["command"] == {"cmd": "STOP_ALL"}

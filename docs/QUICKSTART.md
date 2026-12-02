@@ -31,3 +31,12 @@ docker compose up -d --build
 npm run lint && npm run build
 pytest backend/tests
 ```
+
+## 3. Flash the ESP32 Firmware & Test the Serial Link
+1. Open `firmware/AMCS-DigitalTwin.ino` in the Arduino IDE (board: `ESP32 Dev Module`) and install the libraries listed in `docs/TOOLS.md`.
+2. Upload at `115200 bps`. The TFT boots into `A:Env`; keypad `A`–`D` switch pages, `*` rotates the screen (saved to NVS), and on `C:Pmp` keys `1`–`3` toggle pumps and `0` stops all.
+3. Close the Arduino Serial Monitor (the COM port is exclusive), then either:
+   - **Browser:** open the HUD (`Activity` icon → `Serial`) and pick the ESP32 port (Chromium-based browsers only), or
+   - **Backend:** set `SERIAL_PORT=COM3` in `.env` and run `python main.py`.
+4. Verify the link: telemetry frames appear every 1.5 s, and a HUD pump pulse prints an `{"ack":"PUMP",...}` line and updates `C:Pmp` on the TFT. The firmware caps every pulse at 30 s.
+5. Raw frames, acks, and commands are recorded in `logs/raw_telemetry.jsonl` for audit.

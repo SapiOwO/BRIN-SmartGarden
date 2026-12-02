@@ -23,5 +23,6 @@ MQTT_PORT = int(os.getenv("MQTT_PORT", "1883"))
 SERIAL_PORT = os.getenv("SERIAL_PORT", "")
 SERIAL_BAUD = int(os.getenv("SERIAL_BAUD", "115200"))
 
-MAX_PUMP_DURATION_MS = 7_200_000
+# Must match MAX_PUMP_MS in firmware/AMCS-DigitalTwin.ino (30 s hardware ceiling)
+MAX_PUMP_DURATION_MS = 30_000
 VALID_PUMP_TARGETS = {"pump_1", "pump_2", "pump_3", "pump_4"}

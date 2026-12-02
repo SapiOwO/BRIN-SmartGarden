@@ -64,5 +64,37 @@ flowchart LR
 |---|---|
 | Missing `A2` Turbidity sensor | `turbidity` & `raw_turb_v` are `DOUBLE PRECISION NULL` in DB and `float \| None` in Pydantic |
 | TimescaleDB absent locally | `db/init.sql` wraps `create_hypertable` in `DO $$ ... EXCEPTION WHEN OTHERS $$`; `timescaledb_service.py` falls back to `date_trunc` |
-| Runaway pump command | `validate_pump_command()` enforces `0 <= duration <= 7,200,000 ms` (`0` = immediate stop) |
+| Runaway pump command | `validate_pump_command()` enforces `0 <= duration <= 30,000 ms` (matches firmware `MAX_PUMP_MS`); `0` = immediate stop of that channel, `STOP_ALL` stops every relay |
+| Non-JSON serial noise / ack frames | `parse_serial_line()` classifies each line as `telemetry`, `ack`, or `ignore`; boot noise and partial JSON never reach the database |
+| Missing DHT11 / DS18B20 reading | Firmware emits JSON `null` (never `NaN`); `normalize_firmware_telemetry()` keeps `None`, and the HUD keeps the previous value |
+
+## 5. Serial / MQTT Wire Protocol (Firmware ⇄ Host)
+
+All traffic is newline-delimited RFC 8259 JSON at `115200 bps`. The same frames are used by the browser (Web Serial API), the FastAPI `serial_bridge`, and the MQTT topics (`brin/water/{device_id}/up/telemetry`, `.../down/cmd`).
+
+**Telemetry (ESP32 → host, every 1500 ms):**
+```json
+{"temp":25.0,"hum":37.0,"light":71.0,"water_temp":22.6,"ph":6.86,"tds":120.0,"raw_ph_v":1.50,"raw_tds_v":0.15,"relays":[0,0,0,0]}
+```
+
+**Commands (host → ESP32):**
+```json
+{"cmd":"PUMP","channel":1,"duration_ms":3000}
+{"cmd":"PUMP","channel":2,"duration_ms":0}
+{"cmd":"STOP_ALL"}
+```
+
+**Acknowledgements (ESP32 → host):** `{"ack":"PUMP","channel":1,"state":1}` and `{"ack":"STOP_ALL","relays":[0,0,0,0]}`.
+
+| Firmware key | Database column (`sensor_telemetry`) | Transformation |
+|---|---|---|
+| `temp` / `hum` | `air_temp` / `air_hum` | none |
+| `light` | `light_pct` | rounded to integer |
+| `ph` / `tds` | `water_ph` / `water_tds` | none |
+| `water_temp` | `water_temp` | none |
+| `raw_ph_v` | `raw_ph_mv` | volts × 1000 |
+| `raw_tds_v` | `raw_tds_v` | none |
+| `relays[0..3]` | `pump_1..pump_4` | `0/1` |
+
+Channels map `1 → pump_1 (pH+)`, `2 → pump_2 (pH-)`, `3 → pump_3 (Nutrient)`, `4 → pump_4 (auxiliary, not shown on the TFT)`. Local keypad actions (`C:Pmp` keys `1`–`3`, `0` = stop) and remote commands share one relay engine with `millis()` auto-shutoff, so the TFT and the Web HUD always reflect the same `pumpState[]`.
 | VRAM leak on `.glb` swap | `LoadedGltfModel` revokes `ObjectURL`s and calls `.dispose()` on geometries, materials, and textures |

@@ -21,6 +21,7 @@ tags:
 | **CS-04** | Blender 5.3 Geometry Nodes `.glb` Export | 2026-12-01 | Resolved 172 B empty `.glb` by enabling `Apply Modifiers` on export |
 | **CS-05** | Local-First PG18 + R3F Memory/Compression | 2026-12-01 | Auto-fallback `time_bucket` → `date_trunc`, Draco/Meshopt + VRAM `.dispose()` |
 | **CS-06** | All-In-One Release & GHCR Alignment | 2026-12-01 | Added root `Dockerfile`, `/api/system/check-update`, and GHCR `v*.*.*` workflow |
+| **CS-07** | Firmware Serial-JSON & HMI Unification | 2026-12-02 | Merged bench-verified TFT/keypad firmware with bidirectional JSON Serial; aligned backend, HUD, and 30 s pump cap |
 
 ---
 
@@ -117,3 +118,22 @@ Release & DevOps pipeline.
 Matches `SapiOwO/FashionFlowAI` zero-install deployment standards for BRIN researchers.
 ### 6. How
 Packaged Next.js + FastAPI in `Dockerfile`, added GitHub `/releases/latest` + `/tags` check in `backend/app.py`, and configured `.github/workflows/docker-publish.yml` on `v*.*.*` tags.
+
+---
+
+## CS-07: Firmware Serial-JSON & HMI Unification
+### 1. What
+The physically verified bench sketch (`AMCS-Test.ino`: ST7735S TFT, 4x4 I2C keypad, relay board) had no machine interface, while `firmware/AMCS-DigitalTwin.ino`, `serial_bridge.py`, and the Web HUD spoke a different, incompatible JSON schema (`device_id`, `air_temp`, `manual_pump`, 7,200,000 ms cap).
+### 2. Who
+Firmware, backend, and Web 3D frontend maintainers.
+### 3. Where
+`firmware/AMCS-DigitalTwin.ino`, `backend/services/serial_bridge.py`, `backend/services/timescaledb_service.py`, `backend/app.py`, and `src/app/page.tsx`.
+### 4. When
+2026-12-02, before the first hardware-in-the-loop test of the Web HUD.
+### 5. Why
+A schema mismatch would have made every HUD pump command a silent no-op and dropped all telemetry at validation. The 7,200,000 ms backend cap also exceeded the 30 s hardware ceiling (`MAX_PUMP_MS`) enforced by the firmware.
+### 6. How
+- Replaced the firmware with the bench-verified HMI plus a non-blocking relay engine (`pumpOffAt[]`), a dependency-free JSON command parser, and compact telemetry (`null` instead of `NaN`).
+- Added `normalize_firmware_telemetry()`, `to_firmware_command()`, and `stop_all_firmware_command()`; `serial_bridge.parse_serial_line()` now separates telemetry, acks, and noise.
+- Added `POST /api/actuators/stop-all`, lowered `MAX_PUMP_DURATION_MS` to `30_000`, and rewired the HUD (`mergeTelemetry`, `{"cmd":"PUMP"}`, `{"cmd":"STOP_ALL"}`).
+- Added unit tests for normalization, command translation, serial line classification, and the stop-all endpoint.

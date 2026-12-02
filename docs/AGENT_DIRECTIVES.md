@@ -10,7 +10,7 @@ tags:
 
 # Agent Operating Directives & Guardrails
 
-This document defines the binding execution rules, Git safety policies, and verification standards for **SmartGarden-BRIN-DigitalTwin**.
+This document defines the binding execution rules, Git safety policies, and verification standards for **BRIN-SmartGarden**.
 
 ## 1. Mandatory Git Safety Rules
 1. **No Automatic `git push`:** Never push to remote branches without explicit user approval.
