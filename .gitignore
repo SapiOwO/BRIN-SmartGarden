@@ -18,6 +18,7 @@ next-env.d.ts
 graphify-out/
 logs/
 
-# Local-only session & tool notes (kept locally, not pushed)
+# Local-only session, directive & tool notes (kept locally, not pushed)
+docs/AGENT_DIRECTIVES.md
 docs/SESSION_STATE.md
 docs/TOOLS.md
