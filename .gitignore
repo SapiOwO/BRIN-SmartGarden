@@ -17,3 +17,7 @@ next-env.d.ts
 *.sqlite
 graphify-out/
 logs/
+
+# Local-only session & tool notes (kept locally, not pushed)
+docs/SESSION_STATE.md
+docs/TOOLS.md
