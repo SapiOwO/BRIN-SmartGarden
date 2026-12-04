@@ -54,7 +54,8 @@ flowchart LR
 | `DHT11` | `GPIO 5` | Air temp (°C) & humidity (%) |
 | `LDR (4-pin)` | `GPIO 34` | `LDR_INVERT = true`, 0–100% |
 | `DS18B20` | `GPIO 4` | 1-Wire with `4.0 kΩ` pull-up to `3.3V` |
-| `ADS1115` | `I2C 0x48` (`SDA=21, SCL=22`) | 8× oversampling (`A0=pH`, `A1=TDS`, `A2=Turbidity?`) |
+| `ADS1115` | `I2C 0x48` (`SDA=21, SCL=22`) | 5-sample median + EMA (`α = 0.25`) (`A0=pH`, `A1=TDS`, `A2=Turbidity?` `NULL`-safe; `TS-300B` excluded due to missing external `G-A-D-V` conditioning PCB) |
+| `ZS-042 DS3231 RTC` | `I2C 0x68` (`SDA=21, SCL=22`) | CR2032 battery backup for offline ISO-8601 timestamping |
 | `Relays (Active-LOW)` | `GPIO 25, 26, 27, 14` | `pump_1..4` (`HIGH` before `OUTPUT`); jumpers `S1–S4` set to `L`. `COM1–COM3` bridged to external battery `+`, `NO1–NO3` wired to Kamoer pump `+` leads, `NC1–NC3` & Ch 4 empty, all pump `-` leads tied directly to external battery `-` |
 | `ST7735S TFT` | `VSPI` (`15, 16, 17, 23, 18`) | `160×128` NVS-persisted rotation |
 
@@ -74,7 +75,7 @@ All traffic is newline-delimited RFC 8259 JSON at `115200 bps`. The same frames 
 
 **Telemetry (ESP32 → host, every 1500 ms):**
 ```json
-{"temp":25.0,"hum":37.0,"light":71.0,"water_temp":22.6,"ph":6.86,"tds":120.0,"raw_ph_v":1.50,"raw_tds_v":0.15,"relays":[0,0,0,0]}
+{"device_id":"ESP32-AMCS-01","ts":"2026-12-03T15:30:00","temp":25.0,"hum":37.0,"light":71.0,"water_temp":22.6,"ph":6.86,"tds":120.0,"raw_ph_v":1.500,"raw_tds_v":0.150,"relays":[0,0,0,0]}
 ```
 
 **Commands (host → ESP32):**

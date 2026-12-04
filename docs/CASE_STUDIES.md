@@ -22,6 +22,7 @@ tags:
 | **CS-05** | Local-First PG18 + R3F Memory/Compression | 2026-12-01 | Auto-fallback `time_bucket` → `date_trunc`, Draco/Meshopt + VRAM `.dispose()` |
 | **CS-06** | All-In-One Release & GHCR Alignment | 2026-12-01 | Added root `Dockerfile`, `/api/system/check-update`, and GHCR `v*.*.*` workflow |
 | **CS-07** | Firmware Serial-JSON & HMI Unification | 2026-12-02 | Merged bench-verified TFT/keypad firmware with bidirectional JSON Serial; aligned backend, HUD, and 30 s pump cap |
+| **CS-08** | DS3231 Offline RTC, Wi-Fi MQTT & Peripheral Audit | 2026-12-03 | Added `ZS-042 DS3231` (`0x68`), non-blocking `PubSubClient` LWT, `esp_task_wdt`, I2C recovery, and `TS-300B` `NULL`-safe exclusion |
 
 ---
 
@@ -141,3 +142,20 @@ A schema mismatch would have made every HUD pump command a silent no-op and drop
 - Added `POST /api/actuators/stop-all`, lowered `MAX_PUMP_DURATION_MS` to `30_000`, and rewired the HUD (`mergeTelemetry`, `{"cmd":"PUMP"}`, `{"cmd":"STOP_ALL"}`).
 - Documented physical optocoupler relay isolation: jumpers `S1–S4` set to `L` (Active-LOW), `COM1–COM3` bridged to external battery `+`, `NO1–NO3` wired to Kamoer pump `+` leads, `NC1–NC3` & Channel 4 empty, and all pump `-` leads tied directly to external battery `-` outside the relay board.
 - Added unit tests for normalization, command translation, serial line classification, and the stop-all endpoint.
+
+---
+
+## CS-08: DS3231 Offline RTC, Wi-Fi MQTT & Salvaged Peripheral Audit
+### 1. What
+Added offline 24/7 timekeeping (`ZS-042 DS3231` RTC at `0x68`), non-blocking `WiFi.h` + `PubSubClient` MQTT with LWT, 10 s hardware Task Watchdog (`esp_task_wdt`), I2C bus lockup recovery, 5-sample median + EMA ($\alpha = 0.25$) filtering, and documented `TS-300B` exclusion.
+### 2. Who
+Embedded firmware & hardware integration team.
+### 3. Where
+`firmware/AMCS-DigitalTwin.ino`, `docs/ARCHITECTURE.md`, and `docs/TOOLS.md`.
+### 4. When
+2026-12-03 / 2026-12-04 (Progress Report 37 & Week 3 BRIN Review).
+### 5. Why
+Untethered greenhouse operation requires accurate offline timestamps, automatic recovery from I2C/bus stalls, EMI-resistant pH/TDS filtering, and graceful handling of the missing `TS-300B` `G-A-D-V` conditioning PCB.
+### 6. How
+- Wired `ZS-042 DS3231` (`0x68`) on the shared `3.3V` I2C bus (`GPIO 21/22`) and included `device_id` + `ts` in every telemetry frame.
+- Implemented `recoverI2CBus()` (9-clock `SCL` pulse + STOP), `esp_task_wdt_init(10, true)`, async `DS18B20` (`setWaitForConversion(false)`), and MQTT LWT on `brin/water/ESP32-AMCS-01/status`.

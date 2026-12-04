@@ -1,22 +1,21 @@
 /**
- * SmartGarden BRIN - AMCS & Digital Twin Edge Firmware (ESP32 DevKitC V4)
+ * SmartGarden BRIN - Hardened AMCS & Digital Twin Edge Firmware (ESP32 DevKitC V4)
  *
- * Unifies the bench-verified local HMI (1.8" ST7735S TFT + 4x4 I2C keypad)
- * with bidirectional newline-delimited JSON over USB Serial (115200 bps), so the
- * physical keypad and the Web 3D Digital Twin HUD stay synchronized.
- *
- * Telemetry (ESP32 -> host, every 1500 ms, RFC 8259 JSON, null when a sensor is missing):
- *   {"temp":25.0,"hum":37.0,"light":71.0,"water_temp":22.6,"ph":6.86,"tds":120.0,
- *    "raw_ph_v":1.50,"raw_tds_v":0.15,"relays":[0,0,0,0]}
- *
- * Commands (host -> ESP32):
- *   {"cmd":"PUMP","channel":1,"duration_ms":3000}   // duration_ms = 0 stops that channel
- *   {"cmd":"STOP_ALL"}
- *   {"pump_1":1,"duration_ms":3000}                 // legacy shorthand
+ * Features:
+ * - Zero blocking delay() in loop(), async DS18B20 conversion (setWaitForConversion(false))
+ * - 10s Hardware Task Watchdog (esp_task_wdt) + fail-safe Active-LOW relay boot
+ * - I2C bus lockup recovery (9-clock SCL pulse + STOP) for ADS1115, PCF8574, DS3231
+ * - 5-sample median + EMA (alpha = 0.25) signal conditioning on pH and TDS
+ * - Dual-transport: 115200 bps USB Serial + non-blocking Wi-Fi / PubSubClient MQTT with LWT
+ * - NVS-persisted screen rotation (*) and 2-point wet calibration (CALIBRATE command)
  */
 
 #include <Wire.h>
 #include <SPI.h>
+#include <WiFi.h>
+#include <PubSubClient.h>
+#include <RTClib.h>
+#include <esp_task_wdt.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_ST7735.h>
 #include <Adafruit_ADS1X15.h>
@@ -26,7 +25,22 @@
 #include <DallasTemperature.h>
 #include <Preferences.h>
 
+// --- Wireless Wi-Fi & MQTT Config (set credentials locally; never commit secrets) ---
+#define WIFI_ENABLED false
+#define MQTT_ENABLED false
+
+const char* WIFI_SSID     = "YOUR_WIFI_SSID";
+const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
+const char* MQTT_BROKER   = "192.168.1.100";
+const uint16_t MQTT_PORT  = 1883;
+const char* DEVICE_ID     = "ESP32-AMCS-01";
+const char* TOPIC_TELEM   = "brin/water/ESP32-AMCS-01/up/telemetry";
+const char* TOPIC_CMD     = "brin/water/ESP32-AMCS-01/down/cmd";
+const char* TOPIC_STATUS  = "brin/water/ESP32-AMCS-01/status";
+
 // --- Hardware Pin Map ---
+#define SDA_PIN      21
+#define SCL_PIN      22
 #define TFT_CS       15
 #define TFT_RST      16
 #define TFT_DC       17   // Connected to A0 on 1.8" ST7735S TFT module
@@ -35,34 +49,43 @@
 #define ONEWIRE_PIN   4   // 4.0 kOhm external pull-up to 3.3V
 #define LDR_PIN      34
 #define ADS_ADDR     0x48
+#define WDT_TIMEOUT_SEC 10
 
 const uint8_t RELAY_PINS[4] = {25, 26, 27, 14}; // Active-LOW (jumpers S1-S4 set to L)
 const unsigned long MAX_PUMP_MS = 30000UL;      // 30 s hardware safety ceiling
 bool pumpState[4] = {false, false, false, false};
 unsigned long pumpOffAt[4] = {0, 0, 0, 0};
 
-// --- Calibration Constants ---
+// --- Calibration Constants (NVS-persisted, updated via CALIBRATE command) ---
 #define LDR_INVERT true
-const float PH_NEUTRAL_V = 1.50;
-const float PH_SLOPE_V   = -0.18;
+float phNeutralV = 1.50f;
+float phSlopeV   = -0.18f;
+float tdsFactor  = 1.00f;
 
 Adafruit_ST7735 tft = Adafruit_ST7735(TFT_CS, TFT_DC, TFT_RST);
 Adafruit_ADS1115 ads;
+RTC_DS3231 rtc;
 DHT dht(DHTPIN, DHTTYPE);
 OneWire oneWire(ONEWIRE_PIN);
 DallasTemperature waterSensor(&oneWire);
 I2CKeyPad *keyPad = nullptr;
 Preferences prefs;
 
+WiFiClient espClient;
+PubSubClient mqtt(espClient);
+
 char keys[19] = "D#0*C987B654A321NF";
 
 unsigned long lastTick = 0;
+unsigned long lastNetRetry = 0;
 const unsigned long SENSOR_INTERVAL = 1500;
+const unsigned long NET_RETRY_INTERVAL = 5000;
 
 char activePage = 'A';
 char lastKey = 'N', lastRawDetected = '-';
 uint8_t detectedKeypadAddr = 0x00;
-bool adsReady = false, keypadReady = false;
+bool adsReady = false, keypadReady = false, rtcReady = false;
+uint8_t i2cFailCount = 0;
 
 uint8_t rotationMode = 1;
 const char* ROT_NAMES[4] = {"Vertical", "Horizontal", "Vert flip", "Horiz flip"};
@@ -71,6 +94,7 @@ int W = 160, H = 128, navTop = 109;
 float tempC = NAN, hum = NAN, lightPct = 0, waterTemp = NAN;
 int ldrRaw = 0;
 float voltPH = 0, phVal = 0, voltTDS = 0, tdsVal = 0;
+float emaPH = NAN, emaTDS = NAN;
 String serialRxBuffer = "";
 
 void buildPageLayout();
@@ -78,14 +102,36 @@ void updatePageValues();
 void drawBottomNav();
 void readSensors();
 
-// ---------- Relay engine ----------
+// ---------- I2C Bus Lockup Recovery ----------
+void recoverI2CBus() {
+  pinMode(SDA_PIN, INPUT_PULLUP);
+  pinMode(SCL_PIN, OUTPUT_OPEN_DRAIN);
+  for (int i = 0; i < 9; i++) {
+    digitalWrite(SCL_PIN, HIGH);
+    delayMicroseconds(5);
+    digitalWrite(SCL_PIN, LOW);
+    delayMicroseconds(5);
+  }
+  pinMode(SDA_PIN, OUTPUT_OPEN_DRAIN);
+  digitalWrite(SDA_PIN, LOW);
+  delayMicroseconds(5);
+  digitalWrite(SCL_PIN, HIGH);
+  delayMicroseconds(5);
+  digitalWrite(SDA_PIN, HIGH);
+  delayMicroseconds(5);
+  Wire.begin(SDA_PIN, SCL_PIN);
+}
+
+// ---------- Relay Engine ----------
 void setPump(uint8_t idx, bool state, unsigned long durationMs = MAX_PUMP_MS) {
   if (idx >= 4) return;
+  unsigned long clamped = constrain(durationMs, 0UL, MAX_PUMP_MS);
+  if (state && clamped == 0) state = false;
+
   pumpState[idx] = state;
   // Active-LOW: LOW = ON, HIGH = OFF
   digitalWrite(RELAY_PINS[idx], state ? LOW : HIGH);
   if (state) {
-    unsigned long clamped = (durationMs == 0 || durationMs > MAX_PUMP_MS) ? MAX_PUMP_MS : durationMs;
     pumpOffAt[idx] = millis() + clamped;
   } else {
     pumpOffAt[idx] = 0;
@@ -112,7 +158,7 @@ void checkPumpTimers() {
   }
 }
 
-// ---------- JSON Serial (zero extra library dependencies) ----------
+// ---------- JSON Helpers ----------
 long extractJsonInt(const String &src, const char *key, long defaultVal) {
   int kPos = src.indexOf(key);
   if (kPos < 0) return defaultVal;
@@ -126,7 +172,20 @@ long extractJsonInt(const String &src, const char *key, long defaultVal) {
   return src.substring(start, end).toInt();
 }
 
-void handleSerialCommand(String line) {
+float extractJsonFloat(const String &src, const char *key, float defaultVal) {
+  int kPos = src.indexOf(key);
+  if (kPos < 0) return defaultVal;
+  int colon = src.indexOf(':', kPos);
+  if (colon < 0) return defaultVal;
+  int start = colon + 1;
+  while (start < (int)src.length() && (src[start] == ' ' || src[start] == '"')) start++;
+  int end = start;
+  while (end < (int)src.length() && (isDigit(src[end]) || src[end] == '-' || src[end] == '.')) end++;
+  if (end == start) return defaultVal;
+  return src.substring(start, end).toFloat();
+}
+
+void handleCommand(String line) {
   line.trim();
   if (line.length() == 0) return;
 
@@ -137,10 +196,23 @@ void handleSerialCommand(String line) {
     return;
   }
 
+  if (line.indexOf("CALIBRATE") >= 0) {
+    phNeutralV = extractJsonFloat(line, "\"ph_neutral_v\"", phNeutralV);
+    phSlopeV   = extractJsonFloat(line, "\"ph_slope_v\"", phSlopeV);
+    tdsFactor  = extractJsonFloat(line, "\"tds_factor\"", tdsFactor);
+    prefs.begin("cal", false);
+    prefs.putFloat("ph_n", phNeutralV);
+    prefs.putFloat("ph_s", phSlopeV);
+    prefs.putFloat("tds_f", tdsFactor);
+    prefs.end();
+    Serial.printf("{\"ack\":\"CALIBRATE\",\"ph_neutral_v\":%.3f,\"ph_slope_v\":%.3f,\"tds_factor\":%.3f}\n",
+                  phNeutralV, phSlopeV, tdsFactor);
+    return;
+  }
+
   long ch = extractJsonInt(line, "\"channel\"", -1);
   if (ch < 1) ch = extractJsonInt(line, "\"pump\"", -1);
   if (ch < 1) {
-    // Legacy shorthand: {"pump_1":1,...}
     for (int i = 1; i <= 4; i++) {
       String key = "\"pump_" + String(i) + "\"";
       if (line.indexOf(key) >= 0) { ch = i; break; }
@@ -152,7 +224,8 @@ void handleSerialCommand(String line) {
   if (ch >= 1 && ch <= 4) {
     uint8_t idx = (uint8_t)(ch - 1);
     bool turnOn = (st == 0 || dur <= 0 || line.indexOf("PUMP_OFF") >= 0) ? false : true;
-    setPump(idx, turnOn, turnOn ? (unsigned long)dur : 0);
+    unsigned long clampedDur = (unsigned long)constrain(dur, 0L, (long)MAX_PUMP_MS);
+    setPump(idx, turnOn, turnOn ? clampedDur : 0);
     if (activePage == 'C') updatePageValues();
     Serial.printf("{\"ack\":\"PUMP\",\"channel\":%ld,\"state\":%d}\n", ch, turnOn ? 1 : 0);
   }
@@ -163,7 +236,7 @@ void pollSerialCommands() {
     char c = (char)Serial.read();
     if (c == '\n' || c == '\r') {
       if (serialRxBuffer.length() > 0) {
-        handleSerialCommand(serialRxBuffer);
+        handleCommand(serialRxBuffer);
         serialRxBuffer = "";
       }
     } else if (serialRxBuffer.length() < 256) {
@@ -172,31 +245,83 @@ void pollSerialCommands() {
   }
 }
 
-void emitTelemetryJson() {
-  Serial.print("{\"temp\":");
-  if (isnan(tempC)) Serial.print("null"); else Serial.print(tempC, 1);
-  Serial.print(",\"hum\":");
-  if (isnan(hum)) Serial.print("null"); else Serial.print(hum, 1);
-  Serial.print(",\"light\":");
-  Serial.print(lightPct, 1);
-  Serial.print(",\"water_temp\":");
-  if (isnan(waterTemp)) Serial.print("null"); else Serial.print(waterTemp, 2);
-  Serial.print(",\"ph\":");
-  Serial.print(phVal, 2);
-  Serial.print(",\"tds\":");
-  Serial.print(tdsVal, 1);
-  Serial.print(",\"raw_ph_v\":");
-  Serial.print(voltPH, 3);
-  Serial.print(",\"raw_tds_v\":");
-  Serial.print(voltTDS, 3);
-  Serial.printf(",\"relays\":[%d,%d,%d,%d]}\n",
-                pumpState[0] ? 1 : 0,
-                pumpState[1] ? 1 : 0,
-                pumpState[2] ? 1 : 0,
-                pumpState[3] ? 1 : 0);
+void mqttCallback(char* topic, byte* payload, unsigned int length) {
+  String msg;
+  msg.reserve(length + 1);
+  for (unsigned int i = 0; i < length; i++) msg += (char)payload[i];
+  handleCommand(msg);
 }
 
-// ---------- Display & keypad plumbing ----------
+void maintainNetwork() {
+  if (!WIFI_ENABLED) return;
+  unsigned long now = millis();
+  if (WiFi.status() != WL_CONNECTED) {
+    if (now - lastNetRetry >= NET_RETRY_INTERVAL) {
+      lastNetRetry = now;
+      WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+    }
+    return;
+  }
+  if (!MQTT_ENABLED) return;
+  if (!mqtt.connected()) {
+    if (now - lastNetRetry >= NET_RETRY_INTERVAL) {
+      lastNetRetry = now;
+      String lwt = String("{\"device_id\":\"") + DEVICE_ID + "\",\"online\":false}";
+      if (mqtt.connect(DEVICE_ID, nullptr, nullptr, TOPIC_STATUS, 1, true, lwt.c_str())) {
+        String onlineMsg = String("{\"device_id\":\"") + DEVICE_ID + "\",\"online\":true}";
+        mqtt.publish(TOPIC_STATUS, onlineMsg.c_str(), true);
+        mqtt.subscribe(TOPIC_CMD);
+      }
+    }
+  } else {
+    mqtt.loop();
+  }
+}
+
+String buildTelemetryJson() {
+  String s = "{\"device_id\":\"";
+  s += DEVICE_ID;
+  s += "\",\"ts\":\"";
+  if (rtcReady) {
+    DateTime now = rtc.now();
+    char buf[22];
+    snprintf(buf, sizeof(buf), "%04d-%02d-%02dT%02d:%02d:%02d",
+             now.year(), now.month(), now.day(), now.hour(), now.minute(), now.second());
+    s += buf;
+  } else {
+    s += "1970-01-01T00:00:00";
+  }
+  s += "\",\"temp\":";
+  s += isnan(tempC) ? "null" : String(tempC, 1);
+  s += ",\"hum\":";
+  s += isnan(hum) ? "null" : String(hum, 1);
+  s += ",\"light\":";
+  s += String(lightPct, 1);
+  s += ",\"water_temp\":";
+  s += isnan(waterTemp) ? "null" : String(waterTemp, 2);
+  s += ",\"ph\":";
+  s += String(phVal, 2);
+  s += ",\"tds\":";
+  s += String(tdsVal, 1);
+  s += ",\"raw_ph_v\":";
+  s += String(voltPH, 3);
+  s += ",\"raw_tds_v\":";
+  s += String(voltTDS, 3);
+  s += ",\"relays\":[";
+  s += String(pumpState[0] ? 1 : 0) + "," + String(pumpState[1] ? 1 : 0) + "," +
+       String(pumpState[2] ? 1 : 0) + "," + String(pumpState[3] ? 1 : 0) + "]}";
+  return s;
+}
+
+void emitTelemetry() {
+  String json = buildTelemetryJson();
+  Serial.println(json);
+  if (MQTT_ENABLED && mqtt.connected()) {
+    mqtt.publish(TOPIC_TELEM, json.c_str());
+  }
+}
+
+// ---------- Display & Keypad Plumbing ----------
 uint8_t scanKeypadAddress() {
   for (uint8_t a = 0x20; a <= 0x27; a++) { Wire.beginTransmission(a); if (Wire.endTransmission() == 0) return a; }
   for (uint8_t a = 0x38; a <= 0x3F; a++) { Wire.beginTransmission(a); if (Wire.endTransmission() == 0) return a; }
@@ -227,7 +352,7 @@ void setup() {
     digitalWrite(RELAY_PINS[i], HIGH);
   }
 
-  Wire.begin(21, 22);
+  recoverI2CBus();
   dht.begin();
   waterSensor.begin();
   waterSensor.setWaitForConversion(false);
@@ -235,6 +360,13 @@ void setup() {
 
   prefs.begin("ui", false);
   rotationMode = prefs.getUChar("rot", 1) & 3;
+  prefs.end();
+
+  prefs.begin("cal", true);
+  phNeutralV = prefs.getFloat("ph_n", 1.50f);
+  phSlopeV   = prefs.getFloat("ph_s", -0.18f);
+  tdsFactor  = prefs.getFloat("tds_f", 1.00f);
+  prefs.end();
 
   tft.initR(INITR_BLACKTAB);
   applyRotation();
@@ -243,6 +375,8 @@ void setup() {
     ads.setGain(GAIN_ONE);
     adsReady = true;
   }
+
+  rtcReady = rtc.begin();
 
   detectedKeypadAddr = scanKeypadAddress();
   if (detectedKeypadAddr != 0x00) {
@@ -253,13 +387,25 @@ void setup() {
     }
   }
 
+  if (WIFI_ENABLED) {
+    WiFi.mode(WIFI_STA);
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+    mqtt.setServer(MQTT_BROKER, MQTT_PORT);
+    mqtt.setCallback(mqttCallback);
+  }
+
+  esp_task_wdt_init(WDT_TIMEOUT_SEC, true);
+  esp_task_wdt_add(NULL);
+
   readSensors();
   fullRedraw();
 }
 
 void loop() {
+  esp_task_wdt_reset();
   pollSerialCommands();
   checkPumpTimers();
+  maintainNetwork();
 
   if (keypadReady) {
     char ch = keyPad->getChar();
@@ -269,7 +415,9 @@ void loop() {
         lastRawDetected = ch;
         if (ch == '*') {
           rotationMode = (rotationMode + 1) & 3;
+          prefs.begin("ui", false);
           prefs.putUChar("rot", rotationMode);
+          prefs.end();
           applyRotation();
           fullRedraw();
         } else if ((ch == 'A' || ch == 'B' || ch == 'C' || ch == 'D') && ch != activePage) {
@@ -292,15 +440,22 @@ void loop() {
     lastTick = now;
     readSensors();
     updatePageValues();
-    emitTelemetryJson();
+    emitTelemetry();
   }
 }
 
-// ---------- Sensors ----------
-float readAdsAvg(uint8_t ch, uint8_t n = 8) {
-  long sum = 0;
-  for (uint8_t i = 0; i < n; i++) sum += ads.readADC_SingleEnded(ch);
-  return ads.computeVolts((int16_t)(sum / n));
+// ---------- Signal Conditioning (5-sample Median + EMA alpha = 0.25) ----------
+float readAdsMedianVolts(uint8_t ch) {
+  float buf[5];
+  for (int i = 0; i < 5; i++) {
+    buf[i] = ads.computeVolts(ads.readADC_SingleEnded(ch));
+  }
+  for (int i = 0; i < 4; i++) {
+    for (int j = i + 1; j < 5; j++) {
+      if (buf[j] < buf[i]) { float t = buf[i]; buf[i] = buf[j]; buf[j] = t; }
+    }
+  }
+  return buf[2];
 }
 
 void readSensors() {
@@ -311,31 +466,47 @@ void readSensors() {
     hum = h;
   }
 
+  // Async 1-Wire: SENSOR_INTERVAL (1500 ms) >= 800 ms conversion time
   float wt = waterSensor.getTempCByIndex(0);
   waterSensor.requestTemperatures();
-  waterTemp = (wt > -100.0) ? wt : NAN;
-  float tComp = isnan(waterTemp) ? 25.0 : waterTemp;
+  waterTemp = (wt > -100.0f) ? wt : NAN;
+  float tComp = isnan(waterTemp) ? 25.0f : waterTemp;
 
   ldrRaw = analogRead(LDR_PIN);
-  float pct = (ldrRaw / 4095.0) * 100.0;
-  if (LDR_INVERT) pct = 100.0 - pct;
-  lightPct = constrain(pct, 0.0, 100.0);
+  float pct = (ldrRaw / 4095.0f) * 100.0f;
+  if (LDR_INVERT) pct = 100.0f - pct;
+  lightPct = constrain(pct, 0.0f, 100.0f);
 
   if (adsReady) {
-    voltPH = readAdsAvg(0);
-    if (voltPH < 0.05) {
-      phVal = 0.0;
+    Wire.beginTransmission(ADS_ADDR);
+    if (Wire.endTransmission() != 0) {
+      i2cFailCount++;
+      if (i2cFailCount >= 3) {
+        recoverI2CBus();
+        i2cFailCount = 0;
+      }
+      return;
+    }
+    i2cFailCount = 0;
+
+    float medPH = readAdsMedianVolts(0);
+    emaPH = isnan(emaPH) ? medPH : (0.25f * medPH + 0.75f * emaPH);
+    voltPH = emaPH;
+    if (voltPH < 0.05f) {
+      phVal = 0.0f;
     } else {
-      float slope = PH_SLOPE_V * (tComp + 273.15) / 298.15;
-      phVal = constrain(7.0 + (voltPH - PH_NEUTRAL_V) / slope, 0.0, 14.0);
+      float slope = phSlopeV * (tComp + 273.15f) / 298.15f;
+      phVal = constrain(7.0f + (voltPH - phNeutralV) / slope, 0.0f, 14.0f);
     }
 
-    voltTDS = readAdsAvg(1);
-    if (voltTDS < 0.02) {
-      tdsVal = 0.0;
+    float medTDS = readAdsMedianVolts(1);
+    emaTDS = isnan(emaTDS) ? medTDS : (0.25f * medTDS + 0.75f * emaTDS);
+    voltTDS = emaTDS;
+    if (voltTDS < 0.02f) {
+      tdsVal = 0.0f;
     } else {
-      float v = voltTDS / (1.0 + 0.02 * (tComp - 25.0));
-      tdsVal = (133.42 * v * v * v - 255.86 * v * v + 857.39 * v) * 0.5;
+      float v = voltTDS / (1.0f + 0.02f * (tComp - 25.0f));
+      tdsVal = (133.42f * v * v * v - 255.86f * v * v + 857.39f * v) * 0.5f * tdsFactor;
       if (tdsVal < 0) tdsVal = 0;
     }
   }
@@ -371,7 +542,7 @@ void buildPageLayout() {
     tft.setCursor(8, 60); tft.print("[3] Pump 3 (Nutr):");
     tft.setTextColor(ST77XX_YELLOW, ST77XX_BLACK);
     tft.setCursor(8, 80); tft.print("[1-3] Toggle  [0] Stop");
-    tft.setCursor(8, 92); tft.print("(12V Rail Isolated)");
+    tft.setCursor(8, 92); tft.print("(12V/24V Isolated)");
   } else if (activePage == 'D') {
     tft.setTextColor(ST77XX_CYAN, ST77XX_BLACK);
     tft.setCursor(8, 28); tft.printf("ADS1115: %s", adsReady ? "OK (0x48)" : "MISSING");
