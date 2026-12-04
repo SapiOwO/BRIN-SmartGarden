@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -22,6 +22,7 @@ from backend.services.timescaledb_service import (
     TelemetryPayload,
     fetch_latest_telemetry,
     fetch_telemetry_history,
+    insert_actuator_log,
     insert_telemetry,
     stop_all_firmware_command,
     to_firmware_command,
@@ -97,6 +98,17 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def security_headers_middleware(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 class PumpOverrideRequest(BaseModel):
@@ -181,6 +193,7 @@ def send_pump_command(req: PumpOverrideRequest) -> dict[str, Any]:
 
     fw_cmd = to_firmware_command(cmd)
     log_raw_event("actuator_command", {"device_id": req.device_id, **fw_cmd})
+    insert_actuator_log(req.device_id, req.target, "PUMP", req.duration, source="api")
     sent_mqtt = mqtt_bridge.publish_command(req.device_id, fw_cmd)
     sent_serial = serial_bridge.send_command(fw_cmd)
     return {
@@ -194,6 +207,7 @@ def send_pump_command(req: PumpOverrideRequest) -> dict[str, Any]:
 def stop_all_pumps(device_id: str = "ESP32-AMCS-01") -> dict[str, Any]:
     fw_cmd = stop_all_firmware_command()
     log_raw_event("actuator_command", {"device_id": device_id, **fw_cmd})
+    insert_actuator_log(device_id, "all", "STOP_ALL", 0, source="api")
     sent_mqtt = mqtt_bridge.publish_command(device_id, fw_cmd)
     sent_serial = serial_bridge.send_command(fw_cmd)
     return {

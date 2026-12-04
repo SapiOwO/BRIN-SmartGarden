@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import Any
 from pydantic import BaseModel, Field
 
@@ -48,13 +49,53 @@ class PumpCommand(BaseModel):
     duration: int = Field(ge=0, le=MAX_PUMP_DURATION_MS)
 
 
+COOLDOWN_MS = 2000
+_last_pump_trigger_ms: dict[str, float] = {}
+
+
+def reset_pump_cooldowns() -> None:
+    """Clear per-channel cooldown state (used by unit tests)."""
+    _last_pump_trigger_ms.clear()
+
+
 def validate_pump_command(target: str, duration: int) -> PumpCommand:
-    """Validate pump target and enforce the [0, MAX_PUMP_DURATION_MS] safety cap."""
+    """Validate pump target, [0, MAX_PUMP_DURATION_MS] cap, and 2 s per-channel cooldown."""
     if target not in VALID_PUMP_TARGETS:
         raise ValueError(f"Invalid pump target '{target}'. Must be one of {sorted(VALID_PUMP_TARGETS)}.")
     if duration < 0 or duration > MAX_PUMP_DURATION_MS:
         raise ValueError(f"Duration {duration} ms exceeds safety bounds [0, {MAX_PUMP_DURATION_MS}].")
+    if duration > 0:
+        now_ms = time.monotonic() * 1000.0
+        last_ms = _last_pump_trigger_ms.get(target)
+        if last_ms is not None and (now_ms - last_ms) < COOLDOWN_MS:
+            raise ValueError(f"Cooldown active for '{target}' (minimum {COOLDOWN_MS} ms between triggers).")
+        _last_pump_trigger_ms[target] = now_ms
     return PumpCommand(action="manual_pump", target=target, duration=duration)
+
+
+def insert_actuator_log(
+    device_id: str,
+    target: str,
+    action: str,
+    duration_ms: int,
+    source: str = "api",
+) -> bool:
+    """Persist an actuator command event into actuator_logs."""
+    if psycopg is None:
+        return False
+    sql = """
+        INSERT INTO actuator_logs (device_id, target, action, duration_ms, source)
+        VALUES (%s, %s, %s, %s, %s);
+    """
+    try:
+        with psycopg.connect(DATABASE_URL, connect_timeout=2) as conn:
+            with conn.cursor() as cur:
+                cur.execute(sql, (device_id, target, action, duration_ms, source))
+            conn.commit()
+        return True
+    except Exception as exc:
+        logger.warning("Actuator log insert skipped/failed: %s", exc)
+        return False
 
 
 def to_firmware_command(command: PumpCommand) -> dict[str, Any]:
@@ -182,15 +223,25 @@ def has_timescaledb_extension() -> bool:
 
 
 def build_history_query(use_timescaledb: bool) -> str:
-    """Return time_bucket() SQL when TimescaleDB is active, else standard date_trunc()."""
-    bucket_expr = (
-        "time_bucket(%s::interval, time)"
-        if use_timescaledb
-        else "date_trunc('hour', time)"
-    )
-    return f"""
+    """Query sensor_telemetry_5m when TimescaleDB is active, else date_trunc() fallback."""
+    if use_timescaledb:
+        return """
         SELECT
-            {bucket_expr} AS bucket,
+            bucket,
+            air_temp,
+            air_hum,
+            light_pct,
+            water_ph,
+            water_tds,
+            water_temp
+        FROM sensor_telemetry_5m
+        WHERE device_id = %s
+        ORDER BY bucket DESC
+        LIMIT %s;
+    """
+    return """
+        SELECT
+            date_trunc('hour', time) AS bucket,
             AVG(air_temp) AS air_temp,
             AVG(air_hum) AS air_hum,
             AVG(light_pct) AS light_pct,
@@ -215,11 +266,10 @@ def fetch_telemetry_history(
         return []
     use_ts = has_timescaledb_extension()
     sql = build_history_query(use_ts)
-    params = (bucket_interval, device_id, limit) if use_ts else (device_id, limit)
     try:
         with psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=2) as conn:
             with conn.cursor() as cur:
-                cur.execute(sql, params)
+                cur.execute(sql, (device_id, limit))
                 return list(cur.fetchall())
     except Exception as exc:
         logger.warning("Telemetry history query failed: %s", exc)

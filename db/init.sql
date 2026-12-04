@@ -33,7 +33,42 @@ CREATE TABLE IF NOT EXISTS sensor_telemetry (
 
 DO $$
 BEGIN
-    PERFORM create_hypertable('sensor_telemetry', 'time', if_not_exists => TRUE);
+    PERFORM create_hypertable('sensor_telemetry', 'time', chunk_time_interval => INTERVAL '1 day', if_not_exists => TRUE);
+    ALTER TABLE sensor_telemetry SET (
+        timescaledb.compress,
+        timescaledb.compress_segmentby = 'device_id',
+        timescaledb.compress_orderby = 'time DESC'
+    );
+    PERFORM add_compression_policy('sensor_telemetry', INTERVAL '7 days', if_not_exists => TRUE);
+    PERFORM add_retention_policy('sensor_telemetry', INTERVAL '180 days', if_not_exists => TRUE);
+EXCEPTION WHEN OTHERS THEN
+    NULL;
+END $$;
+
+DO $$
+BEGIN
+    CREATE MATERIALIZED VIEW IF NOT EXISTS sensor_telemetry_5m
+    WITH (timescaledb.continuous) AS
+    SELECT
+        time_bucket('5 minutes', time) AS bucket,
+        device_id,
+        AVG(air_temp) AS air_temp,
+        AVG(air_hum) AS air_hum,
+        AVG(light_pct) AS light_pct,
+        AVG(water_ph) AS water_ph,
+        AVG(water_tds) AS water_tds,
+        AVG(water_temp) AS water_temp
+    FROM sensor_telemetry
+    GROUP BY bucket, device_id
+    WITH NO DATA;
+
+    PERFORM add_continuous_aggregate_policy(
+        'sensor_telemetry_5m',
+        start_offset => INTERVAL '1 hour',
+        end_offset => INTERVAL '5 minutes',
+        schedule_interval => INTERVAL '5 minutes',
+        if_not_exists => TRUE
+    );
 EXCEPTION WHEN OTHERS THEN
     NULL;
 END $$;

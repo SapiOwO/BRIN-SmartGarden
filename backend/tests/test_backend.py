@@ -12,6 +12,7 @@ from backend.services.timescaledb_service import (
     build_history_query,
     compute_nernst_ph,
     normalize_firmware_telemetry,
+    reset_pump_cooldowns,
     stop_all_firmware_command,
     to_firmware_command,
     validate_pump_command,
@@ -103,7 +104,7 @@ def test_ported_aiserver_endpoints():
 
 def test_history_query_timescaledb_and_fallback():
     ts_sql = build_history_query(use_timescaledb=True)
-    assert "time_bucket(" in ts_sql
+    assert "FROM sensor_telemetry_5m" in ts_sql
 
     pg_sql = build_history_query(use_timescaledb=False)
     assert "date_trunc('hour', time)" in pg_sql
@@ -165,3 +166,53 @@ def test_stop_all_endpoint():
     res = client.post("/api/actuators/stop-all")
     assert res.status_code == 200
     assert res.json()["command"] == {"cmd": "STOP_ALL"}
+
+
+def test_pump_cooldown_enforcement():
+    reset_pump_cooldowns()
+    cmd = validate_pump_command("pump_3", 1000)
+    assert cmd.duration == 1000
+    with pytest.raises(ValueError, match="Cooldown active"):
+        validate_pump_command("pump_3", 1000)
+    # Emergency stop (duration=0) bypasses cooldown
+    assert validate_pump_command("pump_3", 0).duration == 0
+    reset_pump_cooldowns()
+
+
+def test_fastapi_security_headers():
+    res = client.get("/api/system/check-update")
+    assert res.status_code == 200
+    assert res.headers["x-content-type-options"] == "nosniff"
+    assert res.headers["x-frame-options"] == "DENY"
+    assert res.headers["referrer-policy"] == "strict-origin-when-cross-origin"
+    assert res.headers["cache-control"] == "no-store"
+
+
+def test_actuator_log_persistence_called(monkeypatch):
+    reset_pump_cooldowns()
+    logged = []
+    monkeypatch.setattr(
+        "backend.app.insert_actuator_log",
+        lambda device_id, target, action, duration_ms, source="api": logged.append(
+            (device_id, target, action, duration_ms, source)
+        )
+        or True,
+    )
+    res = client.post("/api/actuators/pump", json={"device_id": "ESP32-AMCS-01", "target": "pump_1", "duration": 1500})
+    assert res.status_code == 200
+    assert logged == [("ESP32-AMCS-01", "pump_1", "PUMP", 1500, "api")]
+    reset_pump_cooldowns()
+
+
+def test_firmware_ts_and_device_id_normalization():
+    frame = {
+        "device_id": "ESP32-AMCS-02",
+        "ts": "2026-12-03T15:30:00",
+        "temp": 26.1,
+        "ph": 6.4,
+        "relays": [0, 1, 0, 0],
+    }
+    payload = normalize_firmware_telemetry(frame)
+    assert payload.device_id == "ESP32-AMCS-02"
+    assert payload.air_temp == 26.1
+    assert payload.pump_2 == 1
