@@ -3,6 +3,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
+  ArrowUpCircle,
+  Check,
+  Copy,
   Eye,
   EyeOff,
   Moon,
@@ -13,6 +16,7 @@ import {
   Upload,
   Usb,
   Wifi,
+  X,
 } from "lucide-react";
 import SceneViewer, { type BackgroundTheme } from "@/components/SceneViewer";
 
@@ -89,6 +93,13 @@ export default function HomePage() {
   const [pulseMs, setPulseMs] = useState<number>(3000);
   const [wsConnected, setWsConnected] = useState<boolean>(false);
   const [serialConnected, setSerialConnected] = useState<boolean>(false);
+  const [updateInfo, setUpdateInfo] = useState<{
+    current_version: string;
+    latest_version: string;
+    update_available: boolean;
+  } | null>(null);
+  const [updateModalOpen, setUpdateModalOpen] = useState<boolean>(false);
+  const [copiedUpgrade, setCopiedUpgrade] = useState<boolean>(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const activeObjectUrlRef = useRef<string | null>(null);
@@ -107,6 +118,20 @@ export default function HomePage() {
     const objectUrl = URL.createObjectURL(file);
     activeObjectUrlRef.current = objectUrl;
     setModelUrl(objectUrl);
+  }, []);
+
+  useEffect(() => {
+    const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+    fetch(`${apiBase}/api/system/check-update`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && typeof data.current_version === "string") {
+          setUpdateInfo(data);
+        }
+      })
+      .catch(() => {
+        // Fail silently when backend is offline in standalone Web Serial mode
+      });
   }, []);
 
   useEffect(() => {
@@ -344,6 +369,28 @@ export default function HomePage() {
             >
               <RefreshCw className={`h-3.5 w-3.5 ${autoRotate ? "animate-spin" : ""}`} />
             </button>
+
+            {updateInfo && (
+              <button
+                type="button"
+                onClick={() => setUpdateModalOpen(true)}
+                title="System Version & Update Check"
+                className={`flex items-center gap-1 rounded-[10px] px-2 py-1 text-[11px] font-medium transition ${
+                  updateInfo.update_available
+                    ? "bg-amber-500/25 text-amber-300 hover:bg-amber-500/35"
+                    : isLight
+                      ? "bg-black/5 text-zinc-600 hover:bg-black/10"
+                      : "bg-white/5 text-zinc-400 hover:bg-white/10"
+                }`}
+              >
+                {updateInfo.update_available && <ArrowUpCircle className="h-3 w-3" />}
+                <span>
+                  {updateInfo.update_available
+                    ? `Update (${updateInfo.latest_version})`
+                    : `v${updateInfo.current_version}`}
+                </span>
+              </button>
+            )}
           </div>
         )}
 
@@ -578,6 +625,63 @@ export default function HomePage() {
           >
             <RotateCcw className="h-3.5 w-3.5" />
           </button>
+        </div>
+      )}
+      {/* Update Guide Modal */}
+      {updateModalOpen && updateInfo && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-2xl border border-white/15 bg-zinc-950 p-5 text-zinc-200 shadow-2xl">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-sm font-semibold">System Version & Docker Upgrade</h2>
+              <button
+                type="button"
+                onClick={() => setUpdateModalOpen(false)}
+                className="rounded-lg p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="mb-3 text-xs text-zinc-400">
+              Current: <span className="font-mono text-zinc-200">v{updateInfo.current_version}</span>{" "}
+              → Latest:{" "}
+              <span className="font-mono text-emerald-400">{updateInfo.latest_version}</span>{" "}
+              (
+              <a
+                href="https://github.com/SapiOwO/BRIN-SmartGarden/releases"
+                target="_blank"
+                rel="noreferrer"
+                className="underline hover:text-white"
+              >
+                GitHub Releases
+              </a>
+              )
+            </p>
+            <div className="relative rounded-xl border border-white/10 bg-black/60 p-3 font-mono text-[11px] leading-relaxed text-zinc-300">
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard.writeText(
+                    [
+                      "docker pull ghcr.io/sapiowo/brin-smartgarden:latest",
+                      "docker stop smartgarden-twin",
+                      "docker rm smartgarden-twin",
+                      "docker run -d -p 3000:3000 -p 8000:8000 -v smartgarden-data:/app/data --name smartgarden-twin --restart always ghcr.io/sapiowo/brin-smartgarden:latest",
+                    ].join("\n")
+                  );
+                  setCopiedUpgrade(true);
+                  setTimeout(() => setCopiedUpgrade(false), 2000);
+                }}
+                className="absolute top-2 right-2 flex items-center gap-1 rounded-md bg-white/10 px-2 py-1 text-[10px] hover:bg-white/20"
+              >
+                {copiedUpgrade ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                <span>{copiedUpgrade ? "Copied" : "Copy"}</span>
+              </button>
+              <pre className="overflow-x-auto pr-14">{`docker pull ghcr.io/sapiowo/brin-smartgarden:latest
+docker stop smartgarden-twin
+docker rm smartgarden-twin
+docker run -d -p 3000:3000 -p 8000:8000 -v smartgarden-data:/app/data --name smartgarden-twin --restart always ghcr.io/sapiowo/brin-smartgarden:latest`}</pre>
+            </div>
+          </div>
         </div>
       )}
     </main>
