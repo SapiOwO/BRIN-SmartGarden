@@ -6,6 +6,7 @@ import {
   Center,
   ContactShadows,
   Environment,
+  Lightformer,
   OrbitControls,
   useGLTF,
 } from "@react-three/drei";
@@ -246,7 +247,11 @@ export default function SceneViewer({
     >
       <color attach="background" args={[isLight ? "#f4f4f5" : "#090b0f"]} />
 
-      <Environment preset="studio" environmentIntensity={isLight ? 0.9 : 0.65} />
+      <Environment resolution={256} environmentIntensity={isLight ? 0.9 : 0.65}>
+        <Lightformer form="rect" intensity={2} position={[0, 5, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[10, 10, 1]} />
+        <Lightformer form="rect" intensity={1.2} position={[-5, 2, 3]} rotation={[0, Math.PI / 2, 0]} scale={[6, 4, 1]} color="#93c5fd" />
+        <Lightformer form="rect" intensity={1.2} position={[5, 2, -3]} rotation={[0, -Math.PI / 2, 0]} scale={[6, 4, 1]} color="#fde68a" />
+      </Environment>
 
       <directionalLight
         position={[5, 8, 5]}
