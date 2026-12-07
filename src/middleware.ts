@@ -7,7 +7,7 @@ export function middleware(request: NextRequest) {
 
   const scriptSrc = isDev
     ? `'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'`
-    : `'self' 'nonce-${nonce}' 'wasm-unsafe-eval'`;
+    : `'self' 'unsafe-inline' 'wasm-unsafe-eval'`;
 
   const csp = [
     "default-src 'self'",
