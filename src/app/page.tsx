@@ -422,7 +422,9 @@ export default function HomePage() {
                 title="System Version & Update Check"
                 className={`flex items-center gap-1 rounded-[10px] px-2 py-1 text-[11px] font-medium transition ${
                   updateInfo.update_available
-                    ? "bg-amber-500/25 text-amber-300 hover:bg-amber-500/35"
+                    ? isLight
+                      ? "bg-amber-500/20 text-amber-800 hover:bg-amber-500/30"
+                      : "bg-amber-500/25 text-amber-300 hover:bg-amber-500/35"
                     : isLight
                       ? "bg-black/5 text-zinc-600 hover:bg-black/10"
                       : "bg-white/5 text-zinc-400 hover:bg-white/10"
@@ -469,12 +471,18 @@ export default function HomePage() {
               {simulationMode ? "Simulation" : hasSignal ? "Live Telemetry" : "Awaiting Signal"}
             </span>
             <span
-              className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                 healthScore >= 80
-                  ? "bg-emerald-500/20 text-emerald-400"
+                  ? isLight
+                    ? "bg-emerald-500/15 text-emerald-800"
+                    : "bg-emerald-500/20 text-emerald-400"
                   : healthScore >= 50
-                    ? "bg-amber-500/20 text-amber-400"
-                    : "bg-red-500/20 text-red-400"
+                    ? isLight
+                      ? "bg-amber-500/15 text-amber-800"
+                      : "bg-amber-500/20 text-amber-400"
+                    : isLight
+                      ? "bg-red-500/15 text-red-700"
+                      : "bg-red-500/20 text-red-400"
               }`}
             >
               Health {healthScore}%
@@ -581,7 +589,7 @@ export default function HomePage() {
           </div>
 
           {/* Actuator Controls */}
-          <div className="mt-3 border-t border-white/10 pt-2.5">
+          <div className={`mt-3 border-t pt-2.5 ${isLight ? "border-zinc-900/10" : "border-white/10"}`}>
             <div className="mb-1.5 flex items-center justify-between text-[11px]">
               <span className="font-medium">Actuators</span>
               <div className="flex gap-1">
@@ -590,8 +598,14 @@ export default function HomePage() {
                     key={ms}
                     type="button"
                     onClick={() => setPulseMs(ms)}
-                    className={`rounded px-1.5 py-0.5 text-[10px] ${
-                      pulseMs === ms ? "bg-emerald-500/30 text-emerald-300" : "bg-white/5"
+                    className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                      pulseMs === ms
+                        ? isLight
+                          ? "bg-emerald-500/20 text-emerald-800"
+                          : "bg-emerald-500/30 text-emerald-300"
+                        : isLight
+                          ? "bg-zinc-900/5 text-zinc-700 hover:bg-zinc-900/10"
+                          : "bg-white/5 text-zinc-300 hover:bg-white/10"
                     }`}
                   >
                     {ms / 1000}s
@@ -613,8 +627,12 @@ export default function HomePage() {
                   onClick={() => dispatchPump(p.id, pulseMs)}
                   className={`rounded-lg py-1 font-medium transition ${
                     p.active
-                      ? "bg-emerald-500/30 text-emerald-300 ring-1 ring-emerald-400/50"
-                      : "bg-white/10 hover:bg-white/15"
+                      ? isLight
+                        ? "bg-emerald-500/20 text-emerald-800 ring-1 ring-emerald-600/40"
+                        : "bg-emerald-500/30 text-emerald-300 ring-1 ring-emerald-400/50"
+                      : isLight
+                        ? "border border-zinc-900/10 bg-zinc-900/5 text-zinc-800 hover:bg-zinc-900/10"
+                        : "bg-white/10 hover:bg-white/15"
                   }`}
                 >
                   {p.label}
@@ -622,12 +640,18 @@ export default function HomePage() {
               ))}
             </div>
             {actionStatus && (
-              <p className="mt-1.5 text-center text-[10px] text-emerald-300">{actionStatus}</p>
+              <p className={`mt-1.5 text-center text-[10px] ${isLight ? "text-emerald-700" : "text-emerald-300"}`}>
+                {actionStatus}
+              </p>
             )}
             <button
               type="button"
               onClick={stopAllPumps}
-              className="mt-1.5 flex w-full items-center justify-center gap-1 rounded-lg bg-red-500/20 py-1 text-[11px] font-semibold text-red-300 hover:bg-red-500/30"
+              className={`mt-1.5 flex w-full items-center justify-center gap-1 rounded-lg py-1 text-[11px] font-semibold transition ${
+                isLight
+                  ? "bg-red-500/15 text-red-700 hover:bg-red-500/25"
+                  : "bg-red-500/20 text-red-300 hover:bg-red-500/30"
+              }`}
             >
               <OctagonAlert className="h-3 w-3" />
               <span>STOP ALL</span>
