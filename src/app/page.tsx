@@ -329,7 +329,7 @@ export default function HomePage() {
       {/* Drag & Drop Overlay */}
       {isDragging && (
         <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center border-2 border-dashed border-emerald-400/70 bg-emerald-950/30 backdrop-blur-xs">
-          <div className="rounded-xl border border-emerald-400/40 bg-zinc-900/90 px-6 py-4 text-center shadow-2xl">
+          <div className="rounded-none border border-emerald-400/40 bg-zinc-900/90 px-6 py-4 text-center shadow-2xl">
             <p className="text-sm font-medium text-emerald-300">
               Drop your .glb or .gltf model to preview
             </p>
@@ -341,7 +341,7 @@ export default function HomePage() {
       <div className="absolute top-4 right-4 z-20 flex items-center gap-2">
         {hudVisible && (
           <div
-            className={`flex items-center gap-1 rounded-2xl border p-1 shadow-xl backdrop-blur-md ${
+            className={`flex items-center gap-1 rounded-none border p-1 shadow-xl backdrop-blur-md ${
               isLight
                 ? "border-black/10 bg-white/75 text-zinc-700"
                 : "border-white/10 bg-zinc-950/65 text-zinc-300"
@@ -447,7 +447,7 @@ export default function HomePage() {
           type="button"
           onClick={() => setHudVisible((v) => !v)}
           title={hudVisible ? "Hide HUD" : "Show HUD"}
-          className={`flex h-9 w-9 items-center justify-center rounded-xl border backdrop-blur-md transition ${
+          className={`flex h-9 w-9 items-center justify-center rounded-none border backdrop-blur-md transition ${
             isLight
               ? "border-black/10 bg-white/75 text-zinc-700 hover:border-black/20 hover:text-zinc-950"
               : "border-white/10 bg-zinc-950/65 text-zinc-300 hover:border-white/20 hover:text-white"
@@ -460,7 +460,7 @@ export default function HomePage() {
       {/* Collapsible Telemetry & Actuator HUD (top-left) */}
       {hudVisible && telemetryOpen && (
         <aside
-          className={`absolute top-4 left-4 z-20 w-72 rounded-2xl border p-3.5 text-xs shadow-2xl backdrop-blur-md ${
+          className={`absolute top-4 left-4 z-20 w-72 rounded-none border p-3.5 text-xs shadow-2xl backdrop-blur-md ${
             isLight
               ? "border-black/10 bg-white/80 text-zinc-800"
               : "border-white/10 bg-zinc-950/75 text-zinc-200"
@@ -471,7 +471,7 @@ export default function HomePage() {
               {simulationMode ? "Simulation" : hasSignal ? "Live Telemetry" : "Awaiting Signal"}
             </span>
             <span
-              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+              className={`rounded-none px-2 py-0.5 text-[10px] font-semibold ${
                 healthScore >= 80
                   ? isLight
                     ? "bg-emerald-500/15 text-emerald-800"
@@ -490,22 +490,22 @@ export default function HomePage() {
           </div>
 
           <div className="grid grid-cols-2 gap-1.5 text-[11px] tabular-nums">
-            <div className={`rounded-lg border px-2 py-1 ${isLight ? "border-zinc-900/10 bg-zinc-900/5" : "border-white/10 bg-white/5"}`}>
+            <div className={`rounded-none border px-2 py-1 ${isLight ? "border-zinc-900/10 bg-zinc-900/5" : "border-white/10 bg-white/5"}`}>
               Air: {telemetry.air_temp !== null ? `${telemetry.air_temp}°C` : "--"}
             </div>
-            <div className={`rounded-lg border px-2 py-1 ${isLight ? "border-zinc-900/10 bg-zinc-900/5" : "border-white/10 bg-white/5"}`}>
+            <div className={`rounded-none border px-2 py-1 ${isLight ? "border-zinc-900/10 bg-zinc-900/5" : "border-white/10 bg-white/5"}`}>
               RH: {telemetry.air_hum !== null ? `${telemetry.air_hum}%` : "--"}
             </div>
-            <div className={`rounded-lg border px-2 py-1 ${isLight ? "border-zinc-900/10 bg-zinc-900/5" : "border-white/10 bg-white/5"}`}>
+            <div className={`rounded-none border px-2 py-1 ${isLight ? "border-zinc-900/10 bg-zinc-900/5" : "border-white/10 bg-white/5"}`}>
               Light: {telemetry.light_pct !== null ? `${telemetry.light_pct}%` : "--"}
             </div>
-            <div className={`rounded-lg border px-2 py-1 ${isLight ? "border-zinc-900/10 bg-zinc-900/5" : "border-white/10 bg-white/5"}`}>
+            <div className={`rounded-none border px-2 py-1 ${isLight ? "border-zinc-900/10 bg-zinc-900/5" : "border-white/10 bg-white/5"}`}>
               H2O: {telemetry.water_temp !== null ? `${telemetry.water_temp}°C` : "--"}
             </div>
-            <div className={`rounded-lg border px-2 py-1 ${isLight ? "border-zinc-900/10 bg-zinc-900/5" : "border-white/10 bg-white/5"}`}>
+            <div className={`rounded-none border px-2 py-1 ${isLight ? "border-zinc-900/10 bg-zinc-900/5" : "border-white/10 bg-white/5"}`}>
               pH: {telemetry.water_ph !== null ? telemetry.water_ph.toFixed(2) : "--"}
             </div>
-            <div className={`rounded-lg border px-2 py-1 ${isLight ? "border-zinc-900/10 bg-zinc-900/5" : "border-white/10 bg-white/5"}`}>
+            <div className={`rounded-none border px-2 py-1 ${isLight ? "border-zinc-900/10 bg-zinc-900/5" : "border-white/10 bg-white/5"}`}>
               TDS: {telemetry.water_tds !== null ? `${telemetry.water_tds} ppm` : "--"}
             </div>
           </div>
@@ -514,7 +514,7 @@ export default function HomePage() {
             <button
               type="button"
               onClick={() => setSimulationMode((v) => !v)}
-              className={`flex w-full items-center justify-between rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition ${
+              className={`flex w-full items-center justify-between rounded-none border px-2.5 py-1.5 text-[11px] font-medium transition ${
                 simulationMode
                   ? isLight
                     ? "border-amber-500/30 bg-amber-500/15 text-amber-800"
@@ -598,7 +598,7 @@ export default function HomePage() {
                     key={ms}
                     type="button"
                     onClick={() => setPulseMs(ms)}
-                    className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                    className={`rounded-none px-1.5 py-0.5 text-[10px] font-medium ${
                       pulseMs === ms
                         ? isLight
                           ? "bg-emerald-500/20 text-emerald-800"
@@ -625,7 +625,7 @@ export default function HomePage() {
                   key={p.id}
                   type="button"
                   onClick={() => dispatchPump(p.id, pulseMs)}
-                  className={`rounded-lg py-1 font-medium transition ${
+                  className={`rounded-none py-1 font-medium transition ${
                     p.active
                       ? isLight
                         ? "bg-emerald-500/20 text-emerald-800 ring-1 ring-emerald-600/40"
@@ -647,7 +647,7 @@ export default function HomePage() {
             <button
               type="button"
               onClick={stopAllPumps}
-              className={`mt-1.5 flex w-full items-center justify-center gap-1 rounded-lg py-1 text-[11px] font-semibold transition ${
+              className={`mt-1.5 flex w-full items-center justify-center gap-1 rounded-none py-1 text-[11px] font-semibold transition ${
                 isLight
                   ? "bg-red-500/15 text-red-700 hover:bg-red-500/25"
                   : "bg-red-500/20 text-red-300 hover:bg-red-500/30"
@@ -662,7 +662,7 @@ export default function HomePage() {
             <button
               type="button"
               onClick={connectWebSerial}
-              className={`flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-medium transition ${
+              className={`flex flex-1 items-center justify-center gap-1 rounded-none py-1.5 text-[11px] font-medium transition ${
                 serialConnected
                   ? "bg-emerald-500/25 text-emerald-300"
                   : "bg-white/10 hover:bg-white/15"
@@ -674,7 +674,7 @@ export default function HomePage() {
             <button
               type="button"
               onClick={connectWebSocket}
-              className={`flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-medium transition ${
+              className={`flex flex-1 items-center justify-center gap-1 rounded-none py-1.5 text-[11px] font-medium transition ${
                 wsConnected
                   ? "bg-emerald-500/25 text-emerald-300"
                   : "bg-white/10 hover:bg-white/15"
@@ -695,14 +695,14 @@ export default function HomePage() {
             title="Zoom"
           >
             <div
-              className={`pointer-events-none relative h-full w-[2px] rounded-full transition-all duration-200 group-hover:w-1.5 ${
+              className={`pointer-events-none relative h-full w-[2px] rounded-none transition-all duration-200 group-hover:w-1.5 ${
                 isLight
                   ? "bg-black/20 group-hover:bg-black/40"
                   : "bg-white/20 group-hover:bg-white/40"
               }`}
             >
               <div
-                className={`absolute left-1/2 h-2.5 w-2.5 -translate-x-1/2 translate-y-1/2 rounded-full transition-transform duration-150 group-hover:scale-125 ${
+                className={`absolute left-1/2 h-2.5 w-2.5 -translate-x-1/2 translate-y-1/2 rounded-none transition-transform duration-150 group-hover:scale-125 ${
                   isLight ? "bg-zinc-900" : "bg-white"
                 }`}
                 style={{ bottom: `${(1 - zoom) * 100}%` }}
@@ -738,17 +738,17 @@ export default function HomePage() {
       {/* Update Guide Modal */}
       {updateModalOpen && updateInfo && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-2xl border border-white/15 bg-zinc-950 p-5 text-zinc-200 shadow-2xl">
+          <div className="w-full max-w-lg rounded-none border border-white/15 bg-zinc-950 p-5 text-zinc-200 shadow-2xl">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-sm font-semibold">System Version & Docker Upgrade</h2>
               <div className="flex items-center gap-2">
-                <div className="flex rounded-lg border border-white/10 bg-white/5 p-0.5 text-[11px]">
+                <div className="flex rounded-none border border-white/10 bg-white/5 p-0.5 text-[11px]">
                   {(["stable", "dev"] as const).map((ch) => (
                     <button
                       key={ch}
                       type="button"
                       onClick={() => setUpdateChannel(ch)}
-                      className={`rounded-md px-2 py-0.5 capitalize transition ${
+                      className={`rounded-none px-2 py-0.5 capitalize transition ${
                         updateChannel === ch
                           ? "bg-emerald-500/25 text-emerald-300"
                           : "text-zinc-400 hover:text-white"
@@ -761,7 +761,7 @@ export default function HomePage() {
                 <button
                   type="button"
                   onClick={() => setUpdateModalOpen(false)}
-                  className="rounded-lg p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
+                  className="rounded-none p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -813,7 +813,7 @@ export default function HomePage() {
                 </>
               )}
             </div>
-            <div className="relative rounded-xl border border-white/10 bg-black/60 p-3 font-mono text-[11px] leading-relaxed text-zinc-300">
+            <div className="relative rounded-none border border-white/10 bg-black/60 p-3 font-mono text-[11px] leading-relaxed text-zinc-300">
               <button
                 type="button"
                 onClick={() => {
@@ -830,7 +830,7 @@ export default function HomePage() {
                   setCopiedUpgrade(true);
                   setTimeout(() => setCopiedUpgrade(false), 2000);
                 }}
-                className="absolute top-2 right-2 flex items-center gap-1 rounded-md bg-white/10 px-2 py-1 text-[10px] hover:bg-white/20"
+                className="absolute top-2 right-2 flex items-center gap-1 rounded-none bg-white/10 px-2 py-1 text-[10px] hover:bg-white/20"
               >
                 {copiedUpgrade ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
                 <span>{copiedUpgrade ? "Copied" : "Copy"}</span>
