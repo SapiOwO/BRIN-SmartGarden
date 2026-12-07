@@ -164,6 +164,7 @@ def check_system_update(
         active_channel = "stable"
     current_version = app.version
     current_sha = _resolve_local_sha()
+    current_channel = os.getenv("APP_CHANNEL", "local")
 
     if active_channel == "dev":
         try:
@@ -177,6 +178,7 @@ def check_system_update(
                     commit_message = str(commit_obj.get("message", "")).splitlines()[0] if commit_obj.get("message") else ""
                     return {
                         "channel": "dev",
+                        "current_channel": current_channel,
                         "current_version": current_version,
                         "current_sha": current_sha,
                         "latest_sha": latest_sha,
@@ -189,6 +191,7 @@ def check_system_update(
             pass
         return {
             "channel": "dev",
+            "current_channel": current_channel,
             "current_version": current_version,
             "current_sha": current_sha,
             "latest_sha": current_sha,
@@ -206,7 +209,9 @@ def check_system_update(
                 tag = rel_json.get("tag_name", current_version)
                 return {
                     "channel": "stable",
+                    "current_channel": current_channel,
                     "current_version": current_version,
+                    "current_sha": current_sha,
                     "latest_version": tag,
                     "published_at": rel_json.get("published_at"),
                     "update_available": parse_ver_tuple(tag) > parse_ver_tuple(current_version),
@@ -217,7 +222,9 @@ def check_system_update(
                 tag = tags.json()[0].get("name", current_version)
                 return {
                     "channel": "stable",
+                    "current_channel": current_channel,
                     "current_version": current_version,
+                    "current_sha": current_sha,
                     "latest_version": tag,
                     "published_at": None,
                     "update_available": parse_ver_tuple(tag) > parse_ver_tuple(current_version),

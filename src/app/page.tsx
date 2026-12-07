@@ -106,6 +106,7 @@ export default function HomePage() {
   const [updateChannel, setUpdateChannel] = useState<"stable" | "dev">("stable");
   const [updateInfo, setUpdateInfo] = useState<{
     channel?: "stable" | "dev";
+    current_channel?: string;
     current_version: string;
     latest_version?: string;
     published_at?: string | null;
@@ -297,7 +298,7 @@ export default function HomePage() {
 
   return (
     <main
-      className={`relative h-screen w-screen overflow-hidden select-none transition-colors duration-300 ${
+      className={`relative h-screen w-screen overflow-hidden transition-colors duration-300 ${
         isLight ? "bg-[#f4f4f5]" : "bg-[#090b0f]"
       }`}
       onDragOver={(e) => {
@@ -658,22 +659,15 @@ export default function HomePage() {
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-sm font-semibold">System Version & Docker Upgrade</h2>
               <div className="flex items-center gap-2">
-                <div className="flex rounded-none border border-white/10 bg-white/5 p-0.5 text-[11px]">
-                  {(["stable", "dev"] as const).map((ch) => (
-                    <button
-                      key={ch}
-                      type="button"
-                      onClick={() => setUpdateChannel(ch)}
-                      className={`rounded-none px-2 py-0.5 capitalize transition ${
-                        updateChannel === ch
-                          ? "bg-emerald-500/25 text-emerald-300"
-                          : "text-zinc-400 hover:text-white"
-                      }`}
-                    >
-                      {ch}
-                    </button>
-                  ))}
-                </div>
+                <select
+                  value={updateChannel}
+                  onChange={(e) => setUpdateChannel(e.target.value as "stable" | "dev")}
+                  aria-label="Update channel"
+                  className="rounded-none border border-white/15 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-200 outline-none focus:border-emerald-500"
+                >
+                  <option value="stable">Stable (Releases)</option>
+                  <option value="dev">Dev (Branch)</option>
+                </select>
                 <button
                   type="button"
                   onClick={() => setUpdateModalOpen(false)}
@@ -687,7 +681,7 @@ export default function HomePage() {
               <p>
                 Current:{" "}
                 <span className="font-mono text-zinc-200">
-                  {updateInfo.channel ?? "local"} (v{updateInfo.current_version})
+                  {updateInfo.current_channel ?? "local"} (v{updateInfo.current_version})
                 </span>
                 {" · "}
                 Commit: <span className="font-mono text-zinc-200">{updateInfo.current_sha ?? "local"}</span>
