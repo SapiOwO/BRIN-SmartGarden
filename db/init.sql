@@ -1,5 +1,10 @@
 -- SmartGarden BRIN — Local-First PostgreSQL 18 + pgvector + Graceful TimescaleDB
-CREATE EXTENSION IF NOT EXISTS vector;
+DO $$
+BEGIN
+    CREATE EXTENSION IF NOT EXISTS vector;
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'pgvector extension not installed; skipping vector table.';
+END $$;
 
 DO $$
 BEGIN

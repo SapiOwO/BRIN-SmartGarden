@@ -15,7 +15,7 @@ ENV APP_CHANNEL=${APP_CHANNEL} \
     GIT_SHA=${GIT_SHA}
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    nodejs npm postgresql postgresql-15-pgvector curl && \
+    nodejs npm postgresql curl && \
     rm -rf /var/lib/apt/lists/*
 
 COPY backend/requirements.txt ./backend/requirements.txt
