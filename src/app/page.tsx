@@ -6,7 +6,6 @@ import {
   ArrowUpCircle,
   Check,
   ChevronLeft,
-  ChevronRight,
   Copy,
   Eye,
   EyeOff,
@@ -454,36 +453,7 @@ export default function HomePage() {
         </button>
       </div>
 
-      {/* Collapsible Telemetry & Actuator Sidebar (top-left) */}
-      {hudVisible && !telemetryOpen && (
-        <aside
-          className={`absolute top-4 left-4 z-20 flex w-11 flex-col items-center gap-3 rounded-none border py-3 shadow-2xl backdrop-blur-md transition-all duration-200 ${
-            isLight
-              ? "border-black/15 bg-white/80 text-zinc-800"
-              : "border-white/15 bg-zinc-950/75 text-zinc-200"
-          }`}
-        >
-          <button
-            type="button"
-            onClick={() => setTelemetryOpen(true)}
-            title="Expand Telemetry Sidebar"
-            className={`flex h-7 w-7 items-center justify-center rounded-none transition ${
-              isLight ? "hover:bg-black/10" : "hover:bg-white/10"
-            }`}
-          >
-            <ChevronRight className="h-4 w-4" />
-          </button>
-          <span
-            title={hasSignal ? "Live Telemetry" : "Awaiting Signal"}
-            className={`h-2 w-2 ${
-              hasSignal ? "animate-pulse bg-emerald-500" : "bg-zinc-500"
-            }`}
-          />
-          <span className="text-[10px] font-semibold tabular-nums">
-            {healthScore}%
-          </span>
-        </aside>
-      )}
+      {/* Telemetry & Actuator HUD (top-left) */}
       {hudVisible && telemetryOpen && (
         <aside
           className={`absolute top-4 left-4 z-20 w-72 rounded-none border p-3.5 text-xs shadow-2xl backdrop-blur-md transition-all duration-200 ${
