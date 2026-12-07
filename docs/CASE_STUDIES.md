@@ -24,6 +24,7 @@ tags:
 | **CS-07** | Firmware Serial-JSON & HMI Unification | 2026-12-02 | Merged bench-verified TFT/keypad firmware with bidirectional JSON Serial; aligned backend, HUD, and 30 s pump cap |
 | **CS-08** | DS3231 Offline RTC, Wi-Fi MQTT & Peripheral Audit | 2026-12-03 | Added `ZS-042 DS3231` (`0x68`), non-blocking `PubSubClient` LWT, `esp_task_wdt`, I2C recovery, and `TS-300B` `NULL`-safe exclusion |
 | **CS-09** | Live Telemetry Hydration, Sim Isolation & Dual-Channel | 2026-12-07 | Removed mock defaults, isolated `Simulation Mode`, and hardened `parse_ver_tuple()` + 7-char SHA comparison |
+| **CS-10** | GHCR CI/CD on SHA-256 Repo & All-In-One Dockerfile | 2026-12-07 | Replaced `actions/checkout@v4` with `git clone` for SHA-256 compatibility and guarded `pgvector` in `db/init.sql` |
 
 ---
 
@@ -177,3 +178,20 @@ Mock defaults triggered false stress chlorosis before live telemetry arrived, an
 ### 6. How
 - Replaced `INITIAL_TELEMETRY` with `EMPTY_TELEMETRY` (`null` → `--`), hydrated from `GET /api/telemetry/latest`, and gated demo sliders behind `Simulation Mode (Demo Override)`.
 - Added `parse_ver_tuple()` for `channel=stable` and lowercase 7-char `[:7].lower()` SHA normalization for `channel=dev`.
+
+---
+
+## CS-10: GHCR CI/CD on SHA-256 Repo & All-In-One Dockerfile
+### 1. What
+GitHub Actions `Build and Push Docker Image to GHCR` failed at `actions/checkout@v4`, and `Dockerfile` failed on `apt-get install postgresql-15-pgvector` in Debian Bookworm.
+### 2. Who
+DevOps / release pipeline maintainers.
+### 3. Where
+`.github/workflows/docker-publish.yml`, `Dockerfile`, and `db/init.sql`.
+### 4. When
+2026-12-07 on branch `dev`.
+### 5. Why
+`actions/checkout@v4` does not cleanly support Git `SHA-256` repositories, and `postgresql-15-pgvector` is not in Debian Bookworm's default apt repositories.
+### 6. How
+- Replaced `actions/checkout@v4` with direct `git clone --depth 1 --branch "${GITHUB_REF_NAME}"` using `GITHUB_TOKEN` (preserving `SHA-256`).
+- Removed `postgresql-15-pgvector` from `Dockerfile` and wrapped `CREATE EXTENSION IF NOT EXISTS vector;` in `db/init.sql` inside `DO $$ ... EXCEPTION WHEN OTHERS $$`.
