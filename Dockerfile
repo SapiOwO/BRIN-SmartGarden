@@ -15,8 +15,10 @@ ENV APP_CHANNEL=${APP_CHANNEL} \
     GIT_SHA=${GIT_SHA}
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    nodejs npm postgresql curl && \
+    postgresql curl && \
     rm -rf /var/lib/apt/lists/*
+
+COPY --from=frontend-builder /usr/local/bin/node /usr/local/bin/node
 
 COPY backend/requirements.txt ./backend/requirements.txt
 RUN pip install --no-cache-dir -r backend/requirements.txt
@@ -35,4 +37,4 @@ ENV POSTGRES_HOST=localhost \
     MQTT_ENABLED=false
 
 EXPOSE 3000 8000
-CMD ["sh", "-c", "service postgresql start && su - postgres -c \"psql -tc \\\"SELECT 1 FROM pg_database WHERE datname = 'smartgarden_twin'\\\" | grep -q 1 || psql -c \\\"CREATE DATABASE smartgarden_twin;\\\"\" && su - postgres -c \"psql -c \\\"ALTER USER postgres WITH PASSWORD 'postgres';\\\"\" && su - postgres -c \"psql -d smartgarden_twin -f /app/db/init.sql\" && uvicorn backend.app:app --host 0.0.0.0 --port 8000 & npm run start"]
+CMD ["sh", "-c", "service postgresql start && su - postgres -c \"psql -tc \\\"SELECT 1 FROM pg_database WHERE datname = 'smartgarden_twin'\\\" | grep -q 1 || psql -c \\\"CREATE DATABASE smartgarden_twin;\\\"\" && su - postgres -c \"psql -c \\\"ALTER USER postgres WITH PASSWORD 'postgres';\\\"\" && su - postgres -c \"psql -d smartgarden_twin -f /app/db/init.sql\" && uvicorn backend.app:app --host 0.0.0.0 --port 8000 & node node_modules/next/dist/bin/next start"]
