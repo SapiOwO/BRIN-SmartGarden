@@ -90,7 +90,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="SmartGarden BRIN AMCS Backend",
-    version="0.2.0",
+    version="0.1.0",
     lifespan=lifespan,
 )
 
@@ -139,17 +139,6 @@ def _resolve_local_sha() -> str:
     env_sha = os.getenv("GIT_SHA", "").strip()
     if env_sha and env_sha.lower() != "local":
         return env_sha[:7].lower()
-    try:
-        res = subprocess.run(
-            ["git", "rev-parse", "--short", "HEAD"],
-            capture_output=True,
-            text=True,
-            timeout=2,
-        )
-        if res.returncode == 0 and res.stdout.strip():
-            return res.stdout.strip()[:7].lower()
-    except Exception:
-        pass
     return "local"
 
 
@@ -163,8 +152,10 @@ def check_system_update(
     if active_channel not in {"stable", "dev"}:
         active_channel = "stable"
     current_version = app.version
+    current_channel = os.getenv("APP_CHANNEL", "stable")
+    if current_channel not in {"stable", "dev"}:
+        current_channel = "stable"
     current_sha = _resolve_local_sha()
-    current_channel = os.getenv("APP_CHANNEL", "local")
 
     if active_channel == "dev":
         try:
@@ -177,8 +168,7 @@ def check_system_update(
                     commit_date = commit_obj.get("committer", {}).get("date")
                     commit_message = str(commit_obj.get("message", "")).splitlines()[0] if commit_obj.get("message") else ""
                     return {
-                        "channel": "dev",
-                        "current_channel": current_channel,
+                        "channel": "dev", "current_channel": current_channel,
                         "current_version": current_version,
                         "current_sha": current_sha,
                         "latest_sha": latest_sha,
@@ -190,8 +180,7 @@ def check_system_update(
         except Exception:
             pass
         return {
-            "channel": "dev",
-            "current_channel": current_channel,
+            "channel": "dev", "current_channel": current_channel,
             "current_version": current_version,
             "current_sha": current_sha,
             "latest_sha": current_sha,
@@ -208,10 +197,8 @@ def check_system_update(
                 rel_json = rel.json()
                 tag = rel_json.get("tag_name", current_version)
                 return {
-                    "channel": "stable",
-                    "current_channel": current_channel,
+                    "channel": "stable", "current_channel": current_channel,
                     "current_version": current_version,
-                    "current_sha": current_sha,
                     "latest_version": tag,
                     "published_at": rel_json.get("published_at"),
                     "update_available": parse_ver_tuple(tag) > parse_ver_tuple(current_version),
@@ -221,10 +208,8 @@ def check_system_update(
             if tags.status_code == 200 and tags.json():
                 tag = tags.json()[0].get("name", current_version)
                 return {
-                    "channel": "stable",
-                    "current_channel": current_channel,
+                    "channel": "stable", "current_channel": current_channel,
                     "current_version": current_version,
-                    "current_sha": current_sha,
                     "latest_version": tag,
                     "published_at": None,
                     "update_available": parse_ver_tuple(tag) > parse_ver_tuple(current_version),
@@ -233,7 +218,7 @@ def check_system_update(
     except Exception:
         pass
     return {
-        "channel": "stable",
+        "channel": "stable", "current_channel": current_channel,
         "current_version": current_version,
         "latest_version": current_version,
         "published_at": None,

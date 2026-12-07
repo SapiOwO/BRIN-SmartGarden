@@ -5,7 +5,6 @@ import {
   Activity,
   ArrowUpCircle,
   Check,
-  ChevronLeft,
   Copy,
   Eye,
   EyeOff,
@@ -107,7 +106,7 @@ export default function HomePage() {
   const [updateChannel, setUpdateChannel] = useState<"stable" | "dev">("stable");
   const [updateInfo, setUpdateInfo] = useState<{
     channel?: "stable" | "dev";
-    current_channel?: string;
+    current_channel?: "stable" | "dev";
     current_version: string;
     latest_version?: string;
     published_at?: string | null;
@@ -453,31 +452,19 @@ export default function HomePage() {
         </button>
       </div>
 
-      {/* Telemetry & Actuator HUD (top-left) */}
+      {/* Collapsible Telemetry & Actuator HUD (top-left) */}
       {hudVisible && telemetryOpen && (
         <aside
-          className={`absolute top-4 left-4 z-20 w-72 rounded-none border p-3.5 text-xs shadow-2xl backdrop-blur-md transition-all duration-200 ${
+          className={`absolute top-4 left-4 z-20 w-72 rounded-none border p-3.5 text-xs shadow-2xl backdrop-blur-md ${
             isLight
-              ? "border-black/15 bg-white/80 text-zinc-800"
-              : "border-white/15 bg-zinc-950/75 text-zinc-200"
+              ? "border-black/10 bg-white/80 text-zinc-800"
+              : "border-white/10 bg-zinc-950/75 text-zinc-200"
           }`}
         >
           <div className="mb-2.5 flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setTelemetryOpen(false)}
-                title="Collapse Sidebar"
-                className={`flex h-5 w-5 items-center justify-center rounded-none transition ${
-                  isLight ? "hover:bg-black/10" : "hover:bg-white/10"
-                }`}
-              >
-                <ChevronLeft className="h-3.5 w-3.5" />
-              </button>
-              <span className="font-semibold tracking-wide uppercase">
-                {hasSignal ? "Live Telemetry" : "Awaiting Signal"}
-              </span>
-            </div>
+            <span className="font-semibold tracking-wide uppercase">
+              {hasSignal ? "Live Telemetry" : "Awaiting Signal"}
+            </span>
             <span
               className={`rounded-none px-2 py-0.5 text-[10px] font-semibold ${
                 healthScore >= 80
@@ -670,13 +657,13 @@ export default function HomePage() {
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
           <div className="w-full max-w-lg rounded-none border border-white/15 bg-zinc-950 p-5 text-zinc-200 shadow-2xl">
             <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-sm font-semibold">System Options</h2>
+              <h2 className="text-sm font-semibold">System Version & Docker Upgrade</h2>
               <div className="flex items-center gap-2">
                 <select
                   value={updateChannel}
                   onChange={(e) => setUpdateChannel(e.target.value as "stable" | "dev")}
-                  aria-label="Update channel"
-                  className="rounded-none border border-white/15 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-200 outline-none focus:border-emerald-500"
+                  aria-label="Update Channel"
+                  className="rounded-none border border-white/15 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-200 outline-none focus:border-emerald-400"
                 >
                   <option value="stable">Stable (Releases)</option>
                   <option value="dev">Dev (Branch)</option>
@@ -694,22 +681,10 @@ export default function HomePage() {
               <p>
                 Current:{" "}
                 <span className="font-mono text-zinc-200">
-                  {updateInfo.current_channel ?? "local"} (v{updateInfo.current_version})
+                  {updateInfo.current_channel ?? "stable"} (v{updateInfo.current_version})
                 </span>
                 {" · "}
-                Commit:{" "}
-                {updateInfo.current_sha && updateInfo.current_sha !== "local" ? (
-                  <a
-                    href={`https://github.com/SapiOwO/BRIN-SmartGarden/commit/${updateInfo.current_sha}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="font-mono text-zinc-200 underline hover:text-white"
-                  >
-                    {updateInfo.current_sha}
-                  </a>
-                ) : (
-                  <span className="font-mono text-zinc-200">{updateInfo.current_sha ?? "local"}</span>
-                )}
+                Commit: <span className="font-mono text-zinc-200">{updateInfo.current_sha ?? "local"}</span>
               </p>
               {updateChannel === "dev" ? (
                 <>
