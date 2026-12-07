@@ -16,6 +16,7 @@ tags:
 - [x] **Phase 5 — Release Pipeline:** All-In-One `Dockerfile`, `/api/system/check-update`, GHCR workflow on `v*.*.*` tags, GitHub repository `SapiOwO/BRIN-SmartGarden`.
 - [x] **Phase 6 — Firmware / Host Protocol Unification:** Bidirectional newline-delimited JSON (`PUMP`, `STOP_ALL`, `CALIBRATE`, acks), shared relay engine for keypad and Web HUD, 30 s pump ceiling.
 - [x] **Phase 7 — Edge Hardening & Offline RTC:** `ZS-042 DS3231` (`0x68`), non-blocking `WiFi.h` + `PubSubClient` MQTT with LWT, `esp_task_wdt` (10 s), I2C bus recovery, and 5-sample median + EMA ($\alpha = 0.25$) filtering.
+- [x] **Phase 8 — Live Telemetry & Simulation Isolation (`dev`):** Removed hardcoded mock defaults in `src/app/page.tsx`, hydrated from `GET /api/telemetry/latest`, isolated demo sliders behind `Simulation Mode`, and synced `Pump 1–3` badges with live relay feedback.
 
 ## Upcoming Milestones
 - **2026-12-09 / 2026-12-10:** On-site BRIN/campus prototype demonstration, two-point wet buffer calibration (`pH 6.86 / 4.01` & `TDS`), and energized pump load test.

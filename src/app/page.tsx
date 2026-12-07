@@ -23,24 +23,24 @@ import SceneViewer, { type BackgroundTheme } from "@/components/SceneViewer";
 const DEFAULT_ZOOM = 0.32;
 
 interface TelemetryState {
-  air_temp: number;
-  air_hum: number;
-  light_pct: number;
-  water_ph: number;
-  water_tds: number;
-  water_temp: number;
+  air_temp: number | null;
+  air_hum: number | null;
+  light_pct: number | null;
+  water_ph: number | null;
+  water_tds: number | null;
+  water_temp: number | null;
   pump_1: number;
   pump_2: number;
   pump_3: number;
 }
 
-const INITIAL_TELEMETRY: TelemetryState = {
-  air_temp: 25.3,
-  air_hum: 58.0,
-  light_pct: 71,
-  water_ph: 6.1,
-  water_tds: 620,
-  water_temp: 23.4,
+const EMPTY_TELEMETRY: TelemetryState = {
+  air_temp: null,
+  air_hum: null,
+  light_pct: null,
+  water_ph: null,
+  water_tds: null,
+  water_temp: null,
   pump_1: 0,
   pump_2: 0,
   pump_3: 0,
@@ -49,14 +49,16 @@ const INITIAL_TELEMETRY: TelemetryState = {
 /**
  * Merges a telemetry frame into HUD state. Accepts both the raw firmware schema
  * (temp, hum, light, ph, tds, relays[]) and the normalized backend schema
- * (air_temp, water_ph, pump_1...). JSON null values keep the previous reading.
+ * (air_temp, water_ph, pump_1...). JSON null values keep null / previous reading.
  */
 function mergeTelemetry(prev: TelemetryState, d: Record<string, unknown>): TelemetryState {
-  const num = (v: unknown, fallback: number) =>
-    typeof v === "number" && Number.isFinite(v) ? v : fallback;
+  const num = (v: unknown, fallback: number | null) =>
+    typeof v === "number" && Number.isFinite(v) ? v : v === null ? null : fallback;
   const relays = Array.isArray(d.relays) ? (d.relays as unknown[]) : null;
-  const relay = (i: number, key: string, fallback: number) =>
-    relays ? num(relays[i], fallback) : num(d[key], fallback);
+  const relay = (i: number, key: string, fallback: number) => {
+    const raw = relays ? relays[i] : d[key];
+    return typeof raw === "number" && Number.isFinite(raw) ? raw : fallback;
+  };
   return {
     air_temp: num(d.air_temp ?? d.temp, prev.air_temp),
     air_hum: num(d.air_hum ?? d.hum, prev.air_hum),
@@ -72,11 +74,17 @@ function mergeTelemetry(prev: TelemetryState, d: Record<string, unknown>): Telem
 
 function computeHealthScore(t: TelemetryState): number {
   let score = 100;
-  if (t.water_ph < 5.5) score -= Math.min(40, (5.5 - t.water_ph) * 25);
-  else if (t.water_ph > 6.5) score -= Math.min(40, (t.water_ph - 6.5) * 25);
-  if (t.water_tds < 500) score -= Math.min(30, ((500 - t.water_tds) / 500) * 35);
-  else if (t.water_tds > 800) score -= Math.min(30, ((t.water_tds - 800) / 800) * 35);
-  if (t.water_temp > 28) score -= Math.min(30, (t.water_temp - 28) * 6);
+  if (t.water_ph !== null) {
+    if (t.water_ph < 5.5) score -= Math.min(40, (5.5 - t.water_ph) * 25);
+    else if (t.water_ph > 6.5) score -= Math.min(40, (t.water_ph - 6.5) * 25);
+  }
+  if (t.water_tds !== null) {
+    if (t.water_tds < 500) score -= Math.min(30, ((500 - t.water_tds) / 500) * 35);
+    else if (t.water_tds > 800) score -= Math.min(30, ((t.water_tds - 800) / 800) * 35);
+  }
+  if (t.water_temp !== null && t.water_temp > 28) {
+    score -= Math.min(30, (t.water_temp - 28) * 6);
+  }
   return Math.max(0, Math.min(100, Math.round(score)));
 }
 
@@ -88,8 +96,11 @@ export default function HomePage() {
   const [telemetryOpen, setTelemetryOpen] = useState<boolean>(false);
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [zoom, setZoom] = useState<number>(DEFAULT_ZOOM);
-  const [growthStage, setGrowthStage] = useState<number>(3);
-  const [telemetry, setTelemetry] = useState<TelemetryState>(INITIAL_TELEMETRY);
+  const [growthStage, setGrowthStage] = useState<number>(1);
+  const [simulationMode, setSimulationMode] = useState<boolean>(false);
+  const [telemetry, setTelemetry] = useState<TelemetryState>(EMPTY_TELEMETRY);
+  const [hasSignal, setHasSignal] = useState<boolean>(false);
+  const [actionStatus, setActionStatus] = useState<string | null>(null);
   const [pulseMs, setPulseMs] = useState<number>(3000);
   const [wsConnected, setWsConnected] = useState<boolean>(false);
   const [serialConnected, setSerialConnected] = useState<boolean>(false);
@@ -125,6 +136,26 @@ export default function HomePage() {
     const objectUrl = URL.createObjectURL(file);
     activeObjectUrlRef.current = objectUrl;
     setModelUrl(objectUrl);
+  }, []);
+
+  const simModeRef = useRef(simulationMode);
+  useEffect(() => {
+    simModeRef.current = simulationMode;
+  }, [simulationMode]);
+
+  useEffect(() => {
+    const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+    fetch(`${apiBase}/api/telemetry/latest?device_id=ESP32-AMCS-01`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && data.status !== "no_data" && !simModeRef.current) {
+          setTelemetry((prev) => mergeTelemetry(prev, data));
+          setHasSignal(true);
+        }
+      })
+      .catch(() => {
+        // Backend optional in standalone mode
+      });
   }, []);
 
   useEffect(() => {
@@ -165,14 +196,16 @@ export default function HomePage() {
     await writeSerialCommand({ cmd: "PUMP", channel, duration_ms: duration });
     const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
     try {
-      await fetch(`${apiBase}/api/actuators/pump`, {
+      const res = await fetch(`${apiBase}/api/actuators/pump`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ device_id: "ESP32-AMCS-01", target, duration }),
       });
+      setActionStatus(res.ok ? `Dispatched ${target} (${duration / 1000}s)` : `Rejected (${res.status})`);
     } catch {
-      // Backend optional in offline demo mode
+      setActionStatus(serialConnected ? `Sent ${target} via Serial` : "Backend offline");
     }
+    setTimeout(() => setActionStatus(null), 2500);
   };
 
   const stopAllPumps = async () => {
@@ -180,9 +213,11 @@ export default function HomePage() {
     const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
     try {
       await fetch(`${apiBase}/api/actuators/stop-all`, { method: "POST" });
+      setActionStatus("STOP ALL dispatched");
     } catch {
-      // Backend optional in offline demo mode
+      setActionStatus(serialConnected ? "STOP ALL sent via Serial" : "Backend offline");
     }
+    setTimeout(() => setActionStatus(null), 2500);
   };
 
   const connectWebSocket = () => {
@@ -191,9 +226,11 @@ export default function HomePage() {
     ws.onopen = () => setWsConnected(true);
     ws.onclose = () => setWsConnected(false);
     ws.onmessage = (event) => {
+      if (simModeRef.current) return;
       try {
         const data = JSON.parse(event.data);
         setTelemetry((prev) => mergeTelemetry(prev, data));
+        setHasSignal(true);
       } catch {
         // Ignore malformed frames
       }
@@ -232,8 +269,9 @@ export default function HomePage() {
           if (!line.trim().startsWith("{")) continue;
           try {
             const data = JSON.parse(line);
-            if (data && typeof data === "object" && !("ack" in data)) {
+            if (data && typeof data === "object" && !("ack" in data) && !simModeRef.current) {
               setTelemetry((prev) => mergeTelemetry(prev, data));
+              setHasSignal(true);
             }
           } catch {
             // Ignore partial JSON line
@@ -427,7 +465,9 @@ export default function HomePage() {
           }`}
         >
           <div className="mb-2.5 flex items-center justify-between">
-            <span className="font-semibold tracking-wide uppercase">Telemetry</span>
+            <span className="font-semibold tracking-wide uppercase">
+              {simulationMode ? "Simulation" : hasSignal ? "Live Telemetry" : "Awaiting Signal"}
+            </span>
             <span
               className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
                 healthScore >= 80
@@ -442,69 +482,98 @@ export default function HomePage() {
           </div>
 
           <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-            <div className="rounded-lg bg-white/5 px-2 py-1">Air: {telemetry.air_temp}°C</div>
-            <div className="rounded-lg bg-white/5 px-2 py-1">RH: {telemetry.air_hum}%</div>
-            <div className="rounded-lg bg-white/5 px-2 py-1">Light: {telemetry.light_pct}%</div>
-            <div className="rounded-lg bg-white/5 px-2 py-1">H2O: {telemetry.water_temp}°C</div>
-            <div className="rounded-lg bg-white/5 px-2 py-1">pH: {telemetry.water_ph}</div>
-            <div className="rounded-lg bg-white/5 px-2 py-1">TDS: {telemetry.water_tds} ppm</div>
+            <div className="rounded-lg bg-white/5 px-2 py-1">
+              Air: {telemetry.air_temp !== null ? `${telemetry.air_temp}°C` : "--"}
+            </div>
+            <div className="rounded-lg bg-white/5 px-2 py-1">
+              RH: {telemetry.air_hum !== null ? `${telemetry.air_hum}%` : "--"}
+            </div>
+            <div className="rounded-lg bg-white/5 px-2 py-1">
+              Light: {telemetry.light_pct !== null ? `${telemetry.light_pct}%` : "--"}
+            </div>
+            <div className="rounded-lg bg-white/5 px-2 py-1">
+              H2O: {telemetry.water_temp !== null ? `${telemetry.water_temp}°C` : "--"}
+            </div>
+            <div className="rounded-lg bg-white/5 px-2 py-1">
+              pH: {telemetry.water_ph !== null ? telemetry.water_ph.toFixed(2) : "--"}
+            </div>
+            <div className="rounded-lg bg-white/5 px-2 py-1">
+              TDS: {telemetry.water_tds !== null ? `${telemetry.water_tds} ppm` : "--"}
+            </div>
           </div>
 
-          <div className="mt-3 space-y-2 border-t border-white/10 pt-2.5">
-            <label className="flex items-center justify-between text-[11px]">
-              <span>Stage ({growthStage}/4)</span>
-              <input
-                type="range"
-                min={1}
-                max={4}
-                step={1}
-                value={growthStage}
-                onChange={(e) => setGrowthStage(Number(e.target.value))}
-                className="w-28 accent-emerald-500"
-              />
-            </label>
-            <label className="flex items-center justify-between text-[11px]">
-              <span>Sim pH ({telemetry.water_ph.toFixed(1)})</span>
-              <input
-                type="range"
-                min={4.0}
-                max={8.5}
-                step={0.1}
-                value={telemetry.water_ph}
-                onChange={(e) =>
-                  setTelemetry((p) => ({ ...p, water_ph: Number(e.target.value) }))
-                }
-                className="w-28 accent-emerald-500"
-              />
-            </label>
-            <label className="flex items-center justify-between text-[11px]">
-              <span>Sim TDS ({telemetry.water_tds})</span>
-              <input
-                type="range"
-                min={100}
-                max={1200}
-                step={10}
-                value={telemetry.water_tds}
-                onChange={(e) =>
-                  setTelemetry((p) => ({ ...p, water_tds: Number(e.target.value) }))
-                }
-                className="w-28 accent-emerald-500"
-              />
-            </label>
-            <label className="flex items-center justify-between text-[11px]">
-              <span>Sim H2O ({telemetry.water_temp.toFixed(1)}°C)</span>
-              <input
-                type="range"
-                min={18}
-                max={34}
-                step={0.5}
-                value={telemetry.water_temp}
-                onChange={(e) =>
-                  setTelemetry((p) => ({ ...p, water_temp: Number(e.target.value) }))
-                }
-                className="w-28 accent-emerald-500"
-              />
-            </label>
+          <div className="mt-3 border-t border-white/10 pt-2.5">
+            <button
+              type="button"
+              onClick={() => setSimulationMode((v) => !v)}
+              className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition ${
+                simulationMode
+                  ? "bg-amber-500/20 text-amber-300"
+                  : "bg-white/5 text-zinc-400 hover:bg-white/10"
+              }`}
+            >
+              <span>Simulation Mode (Demo Override)</span>
+              <span>{simulationMode ? "ON" : "OFF"}</span>
+            </button>
+
+            {simulationMode && (
+              <div className="mt-2 space-y-2">
+                <label className="flex items-center justify-between text-[11px]">
+                  <span>Stage ({growthStage}/4)</span>
+                  <input
+                    type="range"
+                    min={1}
+                    max={4}
+                    step={1}
+                    value={growthStage}
+                    onChange={(e) => setGrowthStage(Number(e.target.value))}
+                    className="w-28 accent-emerald-500"
+                  />
+                </label>
+                <label className="flex items-center justify-between text-[11px]">
+                  <span>Sim pH ({(telemetry.water_ph ?? 6.1).toFixed(1)})</span>
+                  <input
+                    type="range"
+                    min={4.0}
+                    max={8.5}
+                    step={0.1}
+                    value={telemetry.water_ph ?? 6.1}
+                    onChange={(e) =>
+                      setTelemetry((p) => ({ ...p, water_ph: Number(e.target.value) }))
+                    }
+                    className="w-28 accent-emerald-500"
+                  />
+                </label>
+                <label className="flex items-center justify-between text-[11px]">
+                  <span>Sim TDS ({telemetry.water_tds ?? 620})</span>
+                  <input
+                    type="range"
+                    min={100}
+                    max={1200}
+                    step={10}
+                    value={telemetry.water_tds ?? 620}
+                    onChange={(e) =>
+                      setTelemetry((p) => ({ ...p, water_tds: Number(e.target.value) }))
+                    }
+                    className="w-28 accent-emerald-500"
+                  />
+                </label>
+                <label className="flex items-center justify-between text-[11px]">
+                  <span>Sim H2O ({(telemetry.water_temp ?? 23.4).toFixed(1)}°C)</span>
+                  <input
+                    type="range"
+                    min={18}
+                    max={34}
+                    step={0.5}
+                    value={telemetry.water_temp ?? 23.4}
+                    onChange={(e) =>
+                      setTelemetry((p) => ({ ...p, water_temp: Number(e.target.value) }))
+                    }
+                    className="w-28 accent-emerald-500"
+                  />
+                </label>
+              </div>
+            )}
           </div>
 
           {/* Actuator Controls */}
@@ -527,28 +596,30 @@ export default function HomePage() {
               </div>
             </div>
             <div className="grid grid-cols-3 gap-1.5 text-[11px]">
-              <button
-                type="button"
-                onClick={() => dispatchPump("pump_1", pulseMs)}
-                className="rounded-lg bg-white/10 py-1 font-medium hover:bg-white/15"
-              >
-                P1: pH+
-              </button>
-              <button
-                type="button"
-                onClick={() => dispatchPump("pump_2", pulseMs)}
-                className="rounded-lg bg-white/10 py-1 font-medium hover:bg-white/15"
-              >
-                P2: pH-
-              </button>
-              <button
-                type="button"
-                onClick={() => dispatchPump("pump_3", pulseMs)}
-                className="rounded-lg bg-white/10 py-1 font-medium hover:bg-white/15"
-              >
-                P3: Nutr
-              </button>
+              {(
+                [
+                  { id: "pump_1", label: "P1: pH+", active: telemetry.pump_1 === 1 },
+                  { id: "pump_2", label: "P2: pH-", active: telemetry.pump_2 === 1 },
+                  { id: "pump_3", label: "P3: Nutr", active: telemetry.pump_3 === 1 },
+                ] as const
+              ).map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => dispatchPump(p.id, pulseMs)}
+                  className={`rounded-lg py-1 font-medium transition ${
+                    p.active
+                      ? "bg-emerald-500/30 text-emerald-300 ring-1 ring-emerald-400/50"
+                      : "bg-white/10 hover:bg-white/15"
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
             </div>
+            {actionStatus && (
+              <p className="mt-1.5 text-center text-[10px] text-emerald-300">{actionStatus}</p>
+            )}
             <button
               type="button"
               onClick={stopAllPumps}
