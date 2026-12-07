@@ -25,6 +25,7 @@ docker compose up -d --build
 - **Mosquitto MQTT:** `localhost:1883` (TCP) & `localhost:9001` (WebSockets)
 - **FastAPI Backend:** `localhost:8000`
 - **Next.js 3D Frontend:** `localhost:3000`
+- **Update Channels:** Use the top-right version pill to switch between **Stable** (GitHub Releases `v*.*.*` → `:latest`) and **Dev** (`dev` branch commits → `:dev`).
 
 ## 4. Verification
 ```bash

@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import subprocess
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Any, Literal
 
 import httpx
-from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -122,19 +124,80 @@ def health_check() -> dict[str, str]:
     return {"status": "ok", "service": "smartgarden-brin-backend"}
 
 
+def _resolve_local_sha() -> str:
+    env_sha = os.getenv("GIT_SHA", "").strip()
+    if env_sha and env_sha != "local":
+        return env_sha[:7]
+    try:
+        res = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            return res.stdout.strip()[:7]
+    except Exception:
+        pass
+    return "local"
+
+
 @app.get("/api/system/check-update")
-def check_system_update() -> dict[str, Any]:
-    """Query GitHub releases/tags for SapiOwO/BRIN-SmartGarden."""
+def check_system_update(
+    channel: Literal["stable", "dev"] | None = Query(default=None),
+) -> dict[str, Any]:
+    """Query GitHub releases/tags (stable) or dev branch commits (dev) for SapiOwO/BRIN-SmartGarden."""
     repo = "SapiOwO/BRIN-SmartGarden"
+    active_channel = channel or os.getenv("APP_CHANNEL", "stable")
+    if active_channel not in {"stable", "dev"}:
+        active_channel = "stable"
     current_version = app.version
+    current_sha = _resolve_local_sha()
+
+    if active_channel == "dev":
+        try:
+            with httpx.Client(timeout=4.0) as client:
+                resp = client.get(f"https://api.github.com/repos/{repo}/commits/dev")
+                if resp.status_code == 200:
+                    data = resp.json()
+                    latest_sha = str(data.get("sha", ""))[:7] or current_sha
+                    commit_obj = data.get("commit", {})
+                    commit_date = commit_obj.get("committer", {}).get("date")
+                    commit_message = str(commit_obj.get("message", "")).splitlines()[0] if commit_obj.get("message") else ""
+                    return {
+                        "channel": "dev",
+                        "current_version": current_version,
+                        "current_sha": current_sha,
+                        "latest_sha": latest_sha,
+                        "commit_date": commit_date,
+                        "commit_message": commit_message,
+                        "update_available": current_sha != "local" and current_sha != latest_sha,
+                        "source": "dev_branch",
+                    }
+        except Exception:
+            pass
+        return {
+            "channel": "dev",
+            "current_version": current_version,
+            "current_sha": current_sha,
+            "latest_sha": current_sha,
+            "commit_date": None,
+            "commit_message": "",
+            "update_available": False,
+            "source": "offline",
+        }
+
     try:
         with httpx.Client(timeout=4.0) as client:
             rel = client.get(f"https://api.github.com/repos/{repo}/releases/latest")
             if rel.status_code == 200:
-                tag = rel.json().get("tag_name", current_version)
+                rel_json = rel.json()
+                tag = rel_json.get("tag_name", current_version)
                 return {
+                    "channel": "stable",
                     "current_version": current_version,
                     "latest_version": tag,
+                    "published_at": rel_json.get("published_at"),
                     "update_available": tag.lstrip("v") != current_version,
                     "source": "releases",
                 }
@@ -142,16 +205,20 @@ def check_system_update() -> dict[str, Any]:
             if tags.status_code == 200 and tags.json():
                 tag = tags.json()[0].get("name", current_version)
                 return {
+                    "channel": "stable",
                     "current_version": current_version,
                     "latest_version": tag,
+                    "published_at": None,
                     "update_available": tag.lstrip("v") != current_version,
                     "source": "tags",
                 }
     except Exception:
         pass
     return {
+        "channel": "stable",
         "current_version": current_version,
         "latest_version": current_version,
+        "published_at": None,
         "update_available": False,
         "source": "offline",
     }

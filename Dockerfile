@@ -9,6 +9,11 @@ RUN npm run build
 FROM python:3.12-slim-bookworm
 WORKDIR /app
 
+ARG APP_CHANNEL=stable
+ARG GIT_SHA=local
+ENV APP_CHANNEL=${APP_CHANNEL} \
+    GIT_SHA=${GIT_SHA}
+
 RUN apt-get update && apt-get install -y --no-install-recommends \
     nodejs npm postgresql postgresql-15-pgvector curl && \
     rm -rf /var/lib/apt/lists/*

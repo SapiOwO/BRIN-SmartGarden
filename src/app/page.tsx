@@ -93,9 +93,16 @@ export default function HomePage() {
   const [pulseMs, setPulseMs] = useState<number>(3000);
   const [wsConnected, setWsConnected] = useState<boolean>(false);
   const [serialConnected, setSerialConnected] = useState<boolean>(false);
+  const [updateChannel, setUpdateChannel] = useState<"stable" | "dev">("stable");
   const [updateInfo, setUpdateInfo] = useState<{
+    channel?: "stable" | "dev";
     current_version: string;
-    latest_version: string;
+    latest_version?: string;
+    published_at?: string | null;
+    current_sha?: string;
+    latest_sha?: string;
+    commit_date?: string | null;
+    commit_message?: string;
     update_available: boolean;
   } | null>(null);
   const [updateModalOpen, setUpdateModalOpen] = useState<boolean>(false);
@@ -122,7 +129,7 @@ export default function HomePage() {
 
   useEffect(() => {
     const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-    fetch(`${apiBase}/api/system/check-update`)
+    fetch(`${apiBase}/api/system/check-update?channel=${updateChannel}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data && typeof data.current_version === "string") {
@@ -132,7 +139,7 @@ export default function HomePage() {
       .catch(() => {
         // Fail silently when backend is offline in standalone Web Serial mode
       });
-  }, []);
+  }, [updateChannel]);
 
   useEffect(() => {
     return () => {
@@ -386,8 +393,10 @@ export default function HomePage() {
                 {updateInfo.update_available && <ArrowUpCircle className="h-3 w-3" />}
                 <span>
                   {updateInfo.update_available
-                    ? `Update (${updateInfo.latest_version})`
-                    : `v${updateInfo.current_version}`}
+                    ? `Update (${updateChannel === "dev" ? updateInfo.latest_sha : updateInfo.latest_version})`
+                    : updateChannel === "dev"
+                      ? `dev@${updateInfo.current_sha ?? "local"}`
+                      : `v${updateInfo.current_version}`}
                 </span>
               </button>
             )}
@@ -633,39 +642,82 @@ export default function HomePage() {
           <div className="w-full max-w-lg rounded-2xl border border-white/15 bg-zinc-950 p-5 text-zinc-200 shadow-2xl">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-sm font-semibold">System Version & Docker Upgrade</h2>
-              <button
-                type="button"
-                onClick={() => setUpdateModalOpen(false)}
-                className="rounded-lg p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <div className="flex items-center gap-2">
+                <div className="flex rounded-lg border border-white/10 bg-white/5 p-0.5 text-[11px]">
+                  {(["stable", "dev"] as const).map((ch) => (
+                    <button
+                      key={ch}
+                      type="button"
+                      onClick={() => setUpdateChannel(ch)}
+                      className={`rounded-md px-2 py-0.5 capitalize transition ${
+                        updateChannel === ch
+                          ? "bg-emerald-500/25 text-emerald-300"
+                          : "text-zinc-400 hover:text-white"
+                      }`}
+                    >
+                      {ch}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setUpdateModalOpen(false)}
+                  className="rounded-lg p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
             </div>
-            <p className="mb-3 text-xs text-zinc-400">
-              Current: <span className="font-mono text-zinc-200">v{updateInfo.current_version}</span>{" "}
-              → Latest:{" "}
-              <span className="font-mono text-emerald-400">{updateInfo.latest_version}</span>{" "}
-              (
-              <a
-                href="https://github.com/SapiOwO/BRIN-SmartGarden/releases"
-                target="_blank"
-                rel="noreferrer"
-                className="underline hover:text-white"
-              >
-                GitHub Releases
-              </a>
-              )
-            </p>
+            {updateChannel === "dev" ? (
+              <div className="mb-3 space-y-1 text-xs text-zinc-400">
+                <p>
+                  Local: <span className="font-mono text-zinc-200">{updateInfo.current_sha ?? "local"}</span>{" "}
+                  → Latest <code className="text-zinc-300">dev</code>:{" "}
+                  <span className="font-mono text-emerald-400">{updateInfo.latest_sha ?? "—"}</span>
+                </p>
+                {updateInfo.commit_date && (
+                  <p className="text-[11px] text-zinc-500">
+                    Pushed: {new Date(updateInfo.commit_date).toLocaleString()}
+                    {updateInfo.commit_message ? ` · ${updateInfo.commit_message}` : ""}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="mb-3 space-y-1 text-xs text-zinc-400">
+                <p>
+                  Current: <span className="font-mono text-zinc-200">v{updateInfo.current_version}</span>{" "}
+                  → Latest:{" "}
+                  <span className="font-mono text-emerald-400">{updateInfo.latest_version ?? "—"}</span>{" "}
+                  (
+                  <a
+                    href="https://github.com/SapiOwO/BRIN-SmartGarden/releases"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline hover:text-white"
+                  >
+                    GitHub Releases
+                  </a>
+                  )
+                </p>
+                {updateInfo.published_at && (
+                  <p className="text-[11px] text-zinc-500">
+                    Published: {new Date(updateInfo.published_at).toLocaleString()}
+                  </p>
+                )}
+              </div>
+            )}
             <div className="relative rounded-xl border border-white/10 bg-black/60 p-3 font-mono text-[11px] leading-relaxed text-zinc-300">
               <button
                 type="button"
                 onClick={() => {
+                  const tag = updateChannel === "dev" ? "dev" : "latest";
+                  const name = updateChannel === "dev" ? "smartgarden-twin-dev" : "smartgarden-twin";
                   navigator.clipboard.writeText(
                     [
-                      "docker pull ghcr.io/sapiowo/brin-smartgarden:latest",
-                      "docker stop smartgarden-twin",
-                      "docker rm smartgarden-twin",
-                      "docker run -d -p 3000:3000 -p 8000:8000 -v smartgarden-data:/app/data --name smartgarden-twin --restart always ghcr.io/sapiowo/brin-smartgarden:latest",
+                      `docker pull ghcr.io/sapiowo/brin-smartgarden:${tag}`,
+                      `docker stop ${name}`,
+                      `docker rm ${name}`,
+                      `docker run -d -p 3000:3000 -p 8000:8000 -v smartgarden-data:/app/data --name ${name} --restart always ghcr.io/sapiowo/brin-smartgarden:${tag}`,
                     ].join("\n")
                   );
                   setCopiedUpgrade(true);
@@ -676,10 +728,11 @@ export default function HomePage() {
                 {copiedUpgrade ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
                 <span>{copiedUpgrade ? "Copied" : "Copy"}</span>
               </button>
-              <pre className="overflow-x-auto pr-14">{`docker pull ghcr.io/sapiowo/brin-smartgarden:latest
-docker stop smartgarden-twin
-docker rm smartgarden-twin
-docker run -d -p 3000:3000 -p 8000:8000 -v smartgarden-data:/app/data --name smartgarden-twin --restart always ghcr.io/sapiowo/brin-smartgarden:latest`}</pre>
+              <pre className="overflow-x-auto pr-14">
+                {updateChannel === "dev"
+                  ? `docker pull ghcr.io/sapiowo/brin-smartgarden:dev\ndocker stop smartgarden-twin-dev\ndocker rm smartgarden-twin-dev\ndocker run -d -p 3000:3000 -p 8000:8000 -v smartgarden-data:/app/data --name smartgarden-twin-dev --restart always ghcr.io/sapiowo/brin-smartgarden:dev`
+                  : `docker pull ghcr.io/sapiowo/brin-smartgarden:latest\ndocker stop smartgarden-twin\ndocker rm smartgarden-twin\ndocker run -d -p 3000:3000 -p 8000:8000 -v smartgarden-data:/app/data --name smartgarden-twin --restart always ghcr.io/sapiowo/brin-smartgarden:latest`}
+              </pre>
             </div>
           </div>
         </div>

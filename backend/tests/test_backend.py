@@ -119,12 +119,23 @@ def test_raw_jsonl_logger(tmp_path):
 
 
 def test_system_check_update_endpoint():
-    res = client.get("/api/system/check-update")
-    assert res.status_code == 200
-    body = res.json()
-    assert "current_version" in body
-    assert "latest_version" in body
-    assert "update_available" in body
+    res_stable = client.get("/api/system/check-update?channel=stable")
+    assert res_stable.status_code == 200
+    body_stable = res_stable.json()
+    assert body_stable["channel"] == "stable"
+    assert "current_version" in body_stable
+    assert "latest_version" in body_stable
+    assert "published_at" in body_stable
+    assert "update_available" in body_stable
+
+    res_dev = client.get("/api/system/check-update?channel=dev")
+    assert res_dev.status_code == 200
+    body_dev = res_dev.json()
+    assert body_dev["channel"] == "dev"
+    assert "current_sha" in body_dev
+    assert "latest_sha" in body_dev
+    assert "commit_date" in body_dev
+    assert "update_available" in body_dev
 
 
 def test_firmware_telemetry_normalization_with_nulls():
