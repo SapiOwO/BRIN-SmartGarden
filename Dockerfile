@@ -1,5 +1,5 @@
-# All-In-One Production Container (Next.js 16 + FastAPI + PostgreSQL + pgvector)
-FROM node:20-bookworm-slim AS frontend-builder
+# All-In-One Production Container (Next.js 16 + FastAPI + PostgreSQL 18 + TimescaleDB + pgvector)
+FROM node:22-bookworm-slim AS frontend-builder
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm install --legacy-peer-deps
@@ -14,8 +14,17 @@ ARG GIT_SHA=local
 ENV APP_CHANNEL=${APP_CHANNEL} \
     GIT_SHA=${GIT_SHA}
 
+# Install PostgreSQL 18 + pgvector + TimescaleDB from official PGDG & TimescaleDB repos
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    postgresql curl && \
+    curl ca-certificates gnupg lsb-release && \
+    install -d /usr/share/postgresql-common/pgdg && \
+    curl -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc --fail https://www.postgresql.org/media/keys/ACCC4CF8.asc && \
+    echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" > /etc/apt/sources.list.d/pgdg.list && \
+    curl -fsSL https://packagecloud.io/timescale/timescaledb/gpgkey | gpg --dearmor -o /usr/share/keyrings/timescaledb.gpg && \
+    echo "deb [signed-by=/usr/share/keyrings/timescaledb.gpg] https://packagecloud.io/timescale/timescaledb/debian/ bookworm main" > /etc/apt/sources.list.d/timescaledb.list && \
+    apt-get update && apt-get install -y --no-install-recommends \
+    postgresql-18 postgresql-18-pgvector timescaledb-2-postgresql-18 && \
+    echo "shared_preload_libraries = 'timescaledb'" >> /etc/postgresql/18/main/postgresql.conf && \
     rm -rf /var/lib/apt/lists/*
 
 COPY --from=frontend-builder /usr/local/bin/node /usr/local/bin/node

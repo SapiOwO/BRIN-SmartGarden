@@ -25,10 +25,26 @@ tags:
 | **CS-08** | DS3231 Offline RTC, Wi-Fi MQTT & Peripheral Audit | 2026-12-03 | Added `ZS-042 DS3231` (`0x68`), non-blocking `PubSubClient` LWT, `esp_task_wdt`, I2C recovery, and `TS-300B` `NULL`-safe exclusion |
 | **CS-09** | Live Telemetry Hydration, Sim Isolation & Dual-Channel | 2026-12-07 | Removed mock defaults, isolated `Simulation Mode`, and hardened `parse_ver_tuple()` + 7-char SHA comparison |
 | **CS-10** | GHCR CI/CD on SHA-256 Repo & All-In-One Dockerfile | 2026-12-07 | Replaced `actions/checkout@v4` with `git clone` for SHA-256 compatibility and guarded `pgvector` in `db/init.sql` |
+| **CS-11** | Local-to-Docker PG18 + TimescaleDB + pgvector 1:1 Parity | 2026-12-07 | Pinned Node 22, Python 3.12, and PostgreSQL 18 + TimescaleDB 2.32.2 + pgvector 0.8.7 in `Dockerfile` and `docker-compose.yml` |
 
 ---
 
-## CS-01: DHT22 to DHT11 Replacement
+## CS-11: Local-to-Docker PG18 + TimescaleDB + pgvector 1:1 Parity
+### 1. What
+Eliminated version drift between the local Windows development environment and Docker by upgrading the All-In-One `Dockerfile` and `docker-compose.yml` from `Node 18 + PG 15/16` to `Node 22 + Python 3.12 + PostgreSQL 18 + TimescaleDB 2.32.2 + pgvector 0.8.7`.
+### 2. Who
+Backend, DevOps, and Database maintainers.
+### 3. When
+2026-12-07 (during `dev` channel container verification).
+### 4. Where
+`Dockerfile`, `docker-compose.yml`, and `docs/ARCHITECTURE.md` / `docs/TOOLS.md`.
+### 5. Why
+- The previous `Dockerfile` used `node:18-bullseye-slim` (causing Next.js 16 `>=20.9.0` startup failure) and `postgresql-15` (lagging behind local PostgreSQL 18).
+- Pinning `postgresql-18`, `postgresql-18-pgvector` (`0.8.7`), and `timescaledb-2-postgresql-18` (`2.32.2`) via PGDG and TimescaleDB apt repositories—with `shared_preload_libraries = 'timescaledb'`—gives 1:1 parity with local PG18 while keeping true TimescaleDB hypertables (`sensor_telemetry`, `actuator_logs`) active in Docker.
+### 6. How
+1. Updated `Dockerfile` to `node:22-bookworm-slim` + `python:3.12-slim-bookworm` + PGDG/TimescaleDB apt repos installing `postgresql-18`, `postgresql-18-pgvector`, and `timescaledb-2-postgresql-18`.
+2. Updated `docker-compose.yml` `db` service image to `timescale/timescaledb-ha:pg18`.
+3. Verified `docker build -t brin-smartgarden:pg18-parity .` and container smoke test (`\dx` showing `timescaledb 2.32.2` and `vector 0.8.7`, both hypertables created, Next.js `:3000` `200 OK`, FastAPI `:8000/health` `ok`).
 ### 1. What
 Factory-defective white `DHT22 (V102)` module exhibited `+51.2°C` bit-shift spikes (`24°C` → `75°C`) and `DHTesp` timeout errors.
 ### 2. Who

@@ -37,7 +37,7 @@ flowchart LR
 | Tier 3: Backend & Dual-Mode Metastore                             |
 |  FastAPI (:8000) + raw_logger (logs/raw_telemetry.jsonl)          |
 |  Local Dev: PostgreSQL 18 + pgvector 0.8.7 (date_trunc fallback)  |
-|  Docker Ship: timescale/timescaledb-ha:pg16 (time_bucket)         |
+|  Docker Ship: PG 18 + TimescaleDB 2.32.2 + pgvector (time_bucket) |
 +-------------------------------+-----------------------------------+
                                 | WebSocket (/ws/telemetry) or Web Serial
                                 v
