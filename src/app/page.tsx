@@ -352,7 +352,7 @@ export default function HomePage() {
               type="button"
               onClick={() => fileInputRef.current?.click()}
               title="Load .GLB / .GLTF"
-              className={`flex items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 text-xs font-medium transition ${
+              className={`flex items-center gap-1.5 rounded-none px-2.5 py-1.5 text-xs font-medium transition ${
                 isLight
                   ? "bg-emerald-600 text-white hover:bg-emerald-700"
                   : "bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30"
@@ -366,7 +366,7 @@ export default function HomePage() {
               type="button"
               onClick={() => setTelemetryOpen((v) => !v)}
               title="Toggle Telemetry HUD"
-              className={`flex h-7 w-7 items-center justify-center rounded-[10px] transition ${
+              className={`flex h-7 w-7 items-center justify-center rounded-none transition ${
                 telemetryOpen
                   ? isLight
                     ? "bg-black/10 text-zinc-950"
@@ -383,7 +383,7 @@ export default function HomePage() {
               type="button"
               onClick={() => setTheme(isLight ? "dark" : "light")}
               title={isLight ? "Switch to Dark" : "Switch to Light"}
-              className={`flex h-7 w-7 items-center justify-center rounded-[10px] transition ${
+              className={`flex h-7 w-7 items-center justify-center rounded-none transition ${
                 isLight
                   ? "hover:bg-black/5 hover:text-zinc-950"
                   : "hover:bg-white/10 hover:text-white"
@@ -396,7 +396,7 @@ export default function HomePage() {
               type="button"
               onClick={() => setAutoRotate((prev) => !prev)}
               title="Toggle Auto-Rotate"
-              className={`flex h-7 w-7 items-center justify-center rounded-[10px] transition ${
+              className={`flex h-7 w-7 items-center justify-center rounded-none transition ${
                 autoRotate
                   ? isLight
                     ? "bg-black/10 text-zinc-950"
@@ -414,7 +414,7 @@ export default function HomePage() {
                 type="button"
                 onClick={() => setUpdateModalOpen(true)}
                 title="System Version & Update Check"
-                className={`flex items-center gap-1 rounded-[10px] px-2 py-1 text-[11px] font-medium transition ${
+                className={`flex items-center gap-1 rounded-none px-2 py-1 text-[11px] font-medium transition ${
                   updateInfo.update_available
                     ? isLight
                       ? "bg-amber-500/20 text-amber-800 hover:bg-amber-500/30"
