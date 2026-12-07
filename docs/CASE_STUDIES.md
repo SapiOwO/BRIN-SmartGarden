@@ -23,6 +23,7 @@ tags:
 | **CS-06** | All-In-One Release & GHCR Alignment | 2026-12-01 | Added root `Dockerfile`, `/api/system/check-update`, and GHCR `v*.*.*` workflow |
 | **CS-07** | Firmware Serial-JSON & HMI Unification | 2026-12-02 | Merged bench-verified TFT/keypad firmware with bidirectional JSON Serial; aligned backend, HUD, and 30 s pump cap |
 | **CS-08** | DS3231 Offline RTC, Wi-Fi MQTT & Peripheral Audit | 2026-12-03 | Added `ZS-042 DS3231` (`0x68`), non-blocking `PubSubClient` LWT, `esp_task_wdt`, I2C recovery, and `TS-300B` `NULL`-safe exclusion |
+| **CS-09** | Live Telemetry Hydration, Sim Isolation & Dual-Channel | 2026-12-07 | Removed mock defaults, isolated `Simulation Mode`, and hardened `parse_ver_tuple()` + 7-char SHA comparison |
 
 ---
 
@@ -159,3 +160,20 @@ Untethered greenhouse operation requires accurate offline timestamps, automatic 
 ### 6. How
 - Wired `ZS-042 DS3231` (`0x68`) on the shared `3.3V` I2C bus (`GPIO 21/22`) and included `device_id` + `ts` in every telemetry frame.
 - Implemented `recoverI2CBus()` (9-clock `SCL` pulse + STOP), `esp_task_wdt_init(10, true)`, async `DS18B20` (`setWaitForConversion(false)`), and MQTT LWT on `brin/water/ESP32-AMCS-01/status`.
+
+---
+
+## CS-09: Live Telemetry Hydration, Simulation Isolation & Dual-Channel Update Checker
+### 1. What
+Eliminated hardcoded mock sensor defaults in `src/app/page.tsx`, isolated demo sliders behind `Simulation Mode`, and hardened `GET /api/system/check-update` with `parse_ver_tuple()` and lowercase 7-char SHA normalization.
+### 2. Who
+Full-stack & release engineering maintainers.
+### 3. Where
+`src/app/page.tsx`, `backend/app.py`, `backend/tests/test_backend.py`, and `.github/workflows/docker-publish.yml`.
+### 4. When
+2026-12-07 on branch `dev`.
+### 5. Why
+Mock defaults triggered false stress chlorosis before live telemetry arrived, and naive string comparison (`v0.1.0` vs `0.1.0` or 40-char vs 7-char SHA) caused false-positive update alerts.
+### 6. How
+- Replaced `INITIAL_TELEMETRY` with `EMPTY_TELEMETRY` (`null` → `--`), hydrated from `GET /api/telemetry/latest`, and gated demo sliders behind `Simulation Mode (Demo Override)`.
+- Added `parse_ver_tuple()` for `channel=stable` and lowercase 7-char `[:7].lower()` SHA normalization for `channel=dev`.

@@ -227,3 +227,51 @@ def test_firmware_ts_and_device_id_normalization():
     assert payload.device_id == "ESP32-AMCS-02"
     assert payload.air_temp == 26.1
     assert payload.pump_2 == 1
+
+
+def test_parse_ver_tuple_and_dev_sha_comparison(monkeypatch):
+    from backend.app import parse_ver_tuple
+
+    assert parse_ver_tuple("v0.1.0") == parse_ver_tuple("0.1.0")
+    assert not (parse_ver_tuple("v0.1.0") > parse_ver_tuple("0.1.0"))
+    assert parse_ver_tuple("v0.2.1") > parse_ver_tuple("0.2.0")
+
+    class _FakeResp:
+        def __init__(self, payload):
+            self.status_code = 200
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    class _FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url):
+            return _FakeResp(
+                {
+                    "sha": "ABCDEF1234567890",
+                    "commit": {
+                        "committer": {"date": "2026-12-07T03:00:00Z"},
+                        "message": "feat: test commit\n\ndetails",
+                    },
+                }
+            )
+
+    monkeypatch.setattr("backend.app.httpx.Client", _FakeClient)
+    monkeypatch.setenv("GIT_SHA", "abcdef1")
+    res_same = client.get("/api/system/check-update?channel=dev").json()
+    assert res_same["update_available"] is False
+    assert res_same["latest_sha"] == "abcdef1"
+
+    monkeypatch.setenv("GIT_SHA", "1111111")
+    res_diff = client.get("/api/system/check-update?channel=dev").json()
+    assert res_diff["update_available"] is True
+    assert res_diff["commit_date"] == "2026-12-07T03:00:00Z"

@@ -124,10 +124,21 @@ def health_check() -> dict[str, str]:
     return {"status": "ok", "service": "smartgarden-brin-backend"}
 
 
+def parse_ver_tuple(ver: str) -> tuple[int, ...]:
+    """Parse a semantic version string (e.g. 'v0.1.0' or '0.2.0-dev') into a comparable tuple."""
+    cleaned = ver.strip().lstrip("vV").split("-")[0]
+    parts: list[int] = []
+    for p in cleaned.split("."):
+        digits = "".join(ch for ch in p if ch.isdigit())
+        if digits:
+            parts.append(int(digits))
+    return tuple(parts) if parts else (0,)
+
+
 def _resolve_local_sha() -> str:
     env_sha = os.getenv("GIT_SHA", "").strip()
-    if env_sha and env_sha != "local":
-        return env_sha[:7]
+    if env_sha and env_sha.lower() != "local":
+        return env_sha[:7].lower()
     try:
         res = subprocess.run(
             ["git", "rev-parse", "--short", "HEAD"],
@@ -136,7 +147,7 @@ def _resolve_local_sha() -> str:
             timeout=2,
         )
         if res.returncode == 0 and res.stdout.strip():
-            return res.stdout.strip()[:7]
+            return res.stdout.strip()[:7].lower()
     except Exception:
         pass
     return "local"
@@ -160,7 +171,7 @@ def check_system_update(
                 resp = client.get(f"https://api.github.com/repos/{repo}/commits/dev")
                 if resp.status_code == 200:
                     data = resp.json()
-                    latest_sha = str(data.get("sha", ""))[:7] or current_sha
+                    latest_sha = (str(data.get("sha", ""))[:7] or current_sha).lower()
                     commit_obj = data.get("commit", {})
                     commit_date = commit_obj.get("committer", {}).get("date")
                     commit_message = str(commit_obj.get("message", "")).splitlines()[0] if commit_obj.get("message") else ""
@@ -198,7 +209,7 @@ def check_system_update(
                     "current_version": current_version,
                     "latest_version": tag,
                     "published_at": rel_json.get("published_at"),
-                    "update_available": tag.lstrip("v") != current_version,
+                    "update_available": parse_ver_tuple(tag) > parse_ver_tuple(current_version),
                     "source": "releases",
                 }
             tags = client.get(f"https://api.github.com/repos/{repo}/tags")
@@ -209,7 +220,7 @@ def check_system_update(
                     "current_version": current_version,
                     "latest_version": tag,
                     "published_at": None,
-                    "update_available": tag.lstrip("v") != current_version,
+                    "update_available": parse_ver_tuple(tag) > parse_ver_tuple(current_version),
                     "source": "tags",
                 }
     except Exception:

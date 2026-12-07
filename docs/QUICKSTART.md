@@ -26,6 +26,7 @@ docker compose up -d --build
 - **FastAPI Backend:** `localhost:8000`
 - **Next.js 3D Frontend:** `localhost:3000`
 - **Update Channels:** Use the top-right version pill to switch between **Stable** (GitHub Releases `v*.*.*` → `:latest`) and **Dev** (`dev` branch commits → `:dev`).
+- **Running `:dev` alongside `:latest`:** Map `:dev` to alternate host ports (e.g. `-p 3001:3000 -p 8001:8000`) so both containers can run simultaneously without port conflicts.
 
 ## 4. Verification
 ```bash
