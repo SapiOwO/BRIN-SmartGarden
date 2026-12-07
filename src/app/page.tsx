@@ -670,7 +670,7 @@ export default function HomePage() {
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
           <div className="w-full max-w-lg rounded-none border border-white/15 bg-zinc-950 p-5 text-zinc-200 shadow-2xl">
             <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-sm font-semibold">System Version & Docker Upgrade</h2>
+              <h2 className="text-sm font-semibold">System Options</h2>
               <div className="flex items-center gap-2">
                 <select
                   value={updateChannel}
@@ -697,7 +697,19 @@ export default function HomePage() {
                   {updateInfo.current_channel ?? "local"} (v{updateInfo.current_version})
                 </span>
                 {" · "}
-                Commit: <span className="font-mono text-zinc-200">{updateInfo.current_sha ?? "local"}</span>
+                Commit:{" "}
+                {updateInfo.current_sha && updateInfo.current_sha !== "local" ? (
+                  <a
+                    href={`https://github.com/SapiOwO/BRIN-SmartGarden/commit/${updateInfo.current_sha}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-mono text-zinc-200 underline hover:text-white"
+                  >
+                    {updateInfo.current_sha}
+                  </a>
+                ) : (
+                  <span className="font-mono text-zinc-200">{updateInfo.current_sha ?? "local"}</span>
+                )}
               </p>
               {updateChannel === "dev" ? (
                 <>
