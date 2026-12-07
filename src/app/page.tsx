@@ -97,7 +97,6 @@ export default function HomePage() {
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [zoom, setZoom] = useState<number>(DEFAULT_ZOOM);
   const [growthStage, setGrowthStage] = useState<number>(1);
-  const [simulationMode, setSimulationMode] = useState<boolean>(false);
   const [telemetry, setTelemetry] = useState<TelemetryState>(EMPTY_TELEMETRY);
   const [hasSignal, setHasSignal] = useState<boolean>(false);
   const [actionStatus, setActionStatus] = useState<string | null>(null);
@@ -138,17 +137,13 @@ export default function HomePage() {
     setModelUrl(objectUrl);
   }, []);
 
-  const simModeRef = useRef(simulationMode);
-  useEffect(() => {
-    simModeRef.current = simulationMode;
-  }, [simulationMode]);
 
   useEffect(() => {
     const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
     fetch(`${apiBase}/api/telemetry/latest?device_id=ESP32-AMCS-01`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (data && data.status !== "no_data" && !simModeRef.current) {
+        if (data && data.status !== "no_data") {
           setTelemetry((prev) => mergeTelemetry(prev, data));
           setHasSignal(true);
         }
@@ -226,7 +221,6 @@ export default function HomePage() {
     ws.onopen = () => setWsConnected(true);
     ws.onclose = () => setWsConnected(false);
     ws.onmessage = (event) => {
-      if (simModeRef.current) return;
       try {
         const data = JSON.parse(event.data);
         setTelemetry((prev) => mergeTelemetry(prev, data));
@@ -269,7 +263,7 @@ export default function HomePage() {
           if (!line.trim().startsWith("{")) continue;
           try {
             const data = JSON.parse(line);
-            if (data && typeof data === "object" && !("ack" in data) && !simModeRef.current) {
+            if (data && typeof data === "object" && !("ack" in data)) {
               setTelemetry((prev) => mergeTelemetry(prev, data));
               setHasSignal(true);
             }
@@ -468,7 +462,7 @@ export default function HomePage() {
         >
           <div className="mb-2.5 flex items-center justify-between">
             <span className="font-semibold tracking-wide uppercase">
-              {simulationMode ? "Simulation" : hasSignal ? "Live Telemetry" : "Awaiting Signal"}
+              {hasSignal ? "Live Telemetry" : "Awaiting Signal"}
             </span>
             <span
               className={`rounded-none px-2 py-0.5 text-[10px] font-semibold ${
@@ -508,84 +502,6 @@ export default function HomePage() {
             <div className={`rounded-none border px-2 py-1 ${isLight ? "border-zinc-900/10 bg-zinc-900/5" : "border-white/10 bg-white/5"}`}>
               TDS: {telemetry.water_tds !== null ? `${telemetry.water_tds} ppm` : "--"}
             </div>
-          </div>
-
-          <div className={`mt-3 border-t pt-2.5 ${isLight ? "border-zinc-900/10" : "border-white/10"}`}>
-            <button
-              type="button"
-              onClick={() => setSimulationMode((v) => !v)}
-              className={`flex w-full items-center justify-between rounded-none border px-2.5 py-1.5 text-[11px] font-medium transition ${
-                simulationMode
-                  ? isLight
-                    ? "border-amber-500/30 bg-amber-500/15 text-amber-800"
-                    : "border-amber-400/20 bg-amber-500/20 text-amber-300"
-                  : isLight
-                    ? "border-zinc-900/10 bg-zinc-900/5 text-zinc-700 hover:bg-zinc-900/10"
-                    : "border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10"
-              }`}
-            >
-              <span>Simulation Mode (Demo Override)</span>
-              <span>{simulationMode ? "ON" : "OFF"}</span>
-            </button>
-
-            {simulationMode && (
-              <div className="mt-2 space-y-2">
-                <label className="flex items-center justify-between text-[11px]">
-                  <span>Stage ({growthStage}/4)</span>
-                  <input
-                    type="range"
-                    min={1}
-                    max={4}
-                    step={1}
-                    value={growthStage}
-                    onChange={(e) => setGrowthStage(Number(e.target.value))}
-                    className="w-28 accent-emerald-500"
-                  />
-                </label>
-                <label className="flex items-center justify-between text-[11px]">
-                  <span>Sim pH ({(telemetry.water_ph ?? 6.1).toFixed(1)})</span>
-                  <input
-                    type="range"
-                    min={4.0}
-                    max={8.5}
-                    step={0.1}
-                    value={telemetry.water_ph ?? 6.1}
-                    onChange={(e) =>
-                      setTelemetry((p) => ({ ...p, water_ph: Number(e.target.value) }))
-                    }
-                    className="w-28 accent-emerald-500"
-                  />
-                </label>
-                <label className="flex items-center justify-between text-[11px]">
-                  <span>Sim TDS ({telemetry.water_tds ?? 620})</span>
-                  <input
-                    type="range"
-                    min={100}
-                    max={1200}
-                    step={10}
-                    value={telemetry.water_tds ?? 620}
-                    onChange={(e) =>
-                      setTelemetry((p) => ({ ...p, water_tds: Number(e.target.value) }))
-                    }
-                    className="w-28 accent-emerald-500"
-                  />
-                </label>
-                <label className="flex items-center justify-between text-[11px]">
-                  <span>Sim H2O ({(telemetry.water_temp ?? 23.4).toFixed(1)}°C)</span>
-                  <input
-                    type="range"
-                    min={18}
-                    max={34}
-                    step={0.5}
-                    value={telemetry.water_temp ?? 23.4}
-                    onChange={(e) =>
-                      setTelemetry((p) => ({ ...p, water_temp: Number(e.target.value) }))
-                    }
-                    className="w-28 accent-emerald-500"
-                  />
-                </label>
-              </div>
-            )}
           </div>
 
           {/* Actuator Controls */}
