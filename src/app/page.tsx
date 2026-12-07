@@ -481,35 +481,39 @@ export default function HomePage() {
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-            <div className="rounded-lg bg-white/5 px-2 py-1">
+          <div className="grid grid-cols-2 gap-1.5 text-[11px] tabular-nums">
+            <div className={`rounded-lg border px-2 py-1 ${isLight ? "border-zinc-900/10 bg-zinc-900/5" : "border-white/10 bg-white/5"}`}>
               Air: {telemetry.air_temp !== null ? `${telemetry.air_temp}°C` : "--"}
             </div>
-            <div className="rounded-lg bg-white/5 px-2 py-1">
+            <div className={`rounded-lg border px-2 py-1 ${isLight ? "border-zinc-900/10 bg-zinc-900/5" : "border-white/10 bg-white/5"}`}>
               RH: {telemetry.air_hum !== null ? `${telemetry.air_hum}%` : "--"}
             </div>
-            <div className="rounded-lg bg-white/5 px-2 py-1">
+            <div className={`rounded-lg border px-2 py-1 ${isLight ? "border-zinc-900/10 bg-zinc-900/5" : "border-white/10 bg-white/5"}`}>
               Light: {telemetry.light_pct !== null ? `${telemetry.light_pct}%` : "--"}
             </div>
-            <div className="rounded-lg bg-white/5 px-2 py-1">
+            <div className={`rounded-lg border px-2 py-1 ${isLight ? "border-zinc-900/10 bg-zinc-900/5" : "border-white/10 bg-white/5"}`}>
               H2O: {telemetry.water_temp !== null ? `${telemetry.water_temp}°C` : "--"}
             </div>
-            <div className="rounded-lg bg-white/5 px-2 py-1">
+            <div className={`rounded-lg border px-2 py-1 ${isLight ? "border-zinc-900/10 bg-zinc-900/5" : "border-white/10 bg-white/5"}`}>
               pH: {telemetry.water_ph !== null ? telemetry.water_ph.toFixed(2) : "--"}
             </div>
-            <div className="rounded-lg bg-white/5 px-2 py-1">
+            <div className={`rounded-lg border px-2 py-1 ${isLight ? "border-zinc-900/10 bg-zinc-900/5" : "border-white/10 bg-white/5"}`}>
               TDS: {telemetry.water_tds !== null ? `${telemetry.water_tds} ppm` : "--"}
             </div>
           </div>
 
-          <div className="mt-3 border-t border-white/10 pt-2.5">
+          <div className={`mt-3 border-t pt-2.5 ${isLight ? "border-zinc-900/10" : "border-white/10"}`}>
             <button
               type="button"
               onClick={() => setSimulationMode((v) => !v)}
-              className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition ${
+              className={`flex w-full items-center justify-between rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition ${
                 simulationMode
-                  ? "bg-amber-500/20 text-amber-300"
-                  : "bg-white/5 text-zinc-400 hover:bg-white/10"
+                  ? isLight
+                    ? "border-amber-500/30 bg-amber-500/15 text-amber-800"
+                    : "border-amber-400/20 bg-amber-500/20 text-amber-300"
+                  : isLight
+                    ? "border-zinc-900/10 bg-zinc-900/5 text-zinc-700 hover:bg-zinc-900/10"
+                    : "border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10"
               }`}
             >
               <span>Simulation Mode (Demo Override)</span>
@@ -739,44 +743,52 @@ export default function HomePage() {
                 </button>
               </div>
             </div>
-            {updateChannel === "dev" ? (
-              <div className="mb-3 space-y-1 text-xs text-zinc-400">
-                <p>
-                  Local: <span className="font-mono text-zinc-200">{updateInfo.current_sha ?? "local"}</span>{" "}
-                  → Latest <code className="text-zinc-300">dev</code>:{" "}
-                  <span className="font-mono text-emerald-400">{updateInfo.latest_sha ?? "—"}</span>
-                </p>
-                {updateInfo.commit_date && (
-                  <p className="text-[11px] text-zinc-500">
-                    Pushed: {new Date(updateInfo.commit_date).toLocaleString()}
-                    {updateInfo.commit_message ? ` · ${updateInfo.commit_message}` : ""}
+            <div className="mb-3 space-y-1.5 text-xs text-zinc-400">
+              <p>
+                Current:{" "}
+                <span className="font-mono text-zinc-200">
+                  {updateInfo.channel ?? "local"} (v{updateInfo.current_version})
+                </span>
+                {" · "}
+                Commit: <span className="font-mono text-zinc-200">{updateInfo.current_sha ?? "local"}</span>
+              </p>
+              {updateChannel === "dev" ? (
+                <>
+                  <p>
+                    Latest <code className="text-zinc-300">dev</code>:{" "}
+                    <span className="font-mono text-emerald-400">{updateInfo.latest_sha ?? "—"}</span>
                   </p>
-                )}
-              </div>
-            ) : (
-              <div className="mb-3 space-y-1 text-xs text-zinc-400">
-                <p>
-                  Current: <span className="font-mono text-zinc-200">v{updateInfo.current_version}</span>{" "}
-                  → Latest:{" "}
-                  <span className="font-mono text-emerald-400">{updateInfo.latest_version ?? "—"}</span>{" "}
-                  (
-                  <a
-                    href="https://github.com/SapiOwO/BRIN-SmartGarden/releases"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="underline hover:text-white"
-                  >
-                    GitHub Releases
-                  </a>
-                  )
-                </p>
-                {updateInfo.published_at && (
-                  <p className="text-[11px] text-zinc-500">
-                    Published: {new Date(updateInfo.published_at).toLocaleString()}
+                  {updateInfo.commit_date && (
+                    <p className="text-[11px] text-zinc-500">
+                      Pushed: {new Date(updateInfo.commit_date).toLocaleString()}
+                      {updateInfo.commit_message ? ` · ${updateInfo.commit_message}` : ""}
+                    </p>
+                  )}
+                </>
+              ) : (
+                <>
+                  <p>
+                    Latest <code className="text-zinc-300">stable</code>:{" "}
+                    <span className="font-mono text-emerald-400">{updateInfo.latest_version ?? "—"}</span>{" "}
+                    (
+                    <a
+                      href="https://github.com/SapiOwO/BRIN-SmartGarden/releases"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline hover:text-white"
+                    >
+                      GitHub Releases
+                    </a>
+                    )
                   </p>
-                )}
-              </div>
-            )}
+                  {updateInfo.published_at && (
+                    <p className="text-[11px] text-zinc-500">
+                      Published: {new Date(updateInfo.published_at).toLocaleString()}
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
             <div className="relative rounded-xl border border-white/10 bg-black/60 p-3 font-mono text-[11px] leading-relaxed text-zinc-300">
               <button
                 type="button"
