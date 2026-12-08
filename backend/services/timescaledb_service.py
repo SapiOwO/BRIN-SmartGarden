@@ -273,9 +273,14 @@ def build_history_query(use_timescaledb: bool, bucket_interval: str = "5m") -> s
         ORDER BY bucket DESC
         LIMIT %s;
     """
+    bucket_expr = (
+        "date_trunc('hour', time) + INTERVAL '5 minutes' * FLOOR(EXTRACT(MINUTE FROM time) / 5)"
+        if ts_interval == "5 minutes"
+        else f"date_trunc('{trunc_unit}', time)"
+    )
     return f"""
         SELECT
-            date_trunc('{trunc_unit}', time) AS bucket,
+            {bucket_expr} AS bucket,
             AVG(air_temp) AS air_temp,
             AVG(air_hum) AS air_hum,
             AVG(light_pct) AS light_pct,
