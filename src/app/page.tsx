@@ -279,8 +279,14 @@ export default function HomePage() {
           try {
             const data = JSON.parse(line);
             if (data && typeof data === "object" && !("ack" in data)) {
+              const merged = mergeTelemetry(EMPTY_TELEMETRY, data);
               setTelemetry((prev) => mergeTelemetry(prev, data));
               setHasSignal(true);
+              fetch(`${apiBase}/api/telemetry/ingest`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ device_id: cfgDeviceId || "ESP32-AMCS-01", ...merged }),
+              }).catch(() => {});
             }
           } catch {
             // Ignore partial JSON line
