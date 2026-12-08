@@ -123,6 +123,7 @@ export default function HomePage() {
     current_version: string;
     latest_version?: string;
     published_at?: string | null;
+    release_notes?: string;
     current_sha?: string;
     latest_sha?: string;
     commit_date?: string | null;
@@ -893,18 +894,43 @@ export default function HomePage() {
             <div className={`space-y-2 border p-4 ${isLight ? "border-zinc-900/10" : "border-white/10"}`}>
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold">1. USB Serial Provisioning Command (No Reflash)</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const cmd = JSON.stringify({ cmd: "SET_NET", ssid: cfgSsid, pass: cfgPass, broker: cfgHost });
-                    navigator.clipboard.writeText(cmd);
-                    setCfgCopied("net");
-                    setTimeout(() => setCfgCopied(null), 1500);
-                  }}
-                  className="rounded-none border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium"
-                >
-                  {cfgCopied === "net" ? "Copied" : "Copy"}
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const cmd = JSON.stringify({ cmd: "SET_NET", ssid: cfgSsid, pass: cfgPass, broker: cfgHost });
+                      localStorage.setItem("amcs_net_cfg", JSON.stringify({ cfgSsid, cfgPass, cfgHost, cfgDeviceId }));
+                      if (serialWriterRef.current) {
+                        await serialWriterRef.current.write(new TextEncoder().encode(`${cmd}\n`));
+                        setCfgCopied("flushed");
+                        setTimeout(() => setCfgCopied(null), 2500);
+                      } else {
+                        setCfgCopied("no_serial");
+                        setTimeout(() => setCfgCopied(null), 2500);
+                      }
+                    }}
+                    className="rounded-none border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium"
+                  >
+                    {cfgCopied === "flushed"
+                      ? "Sent to ESP32!"
+                      : cfgCopied === "no_serial"
+                        ? "Connect Serial First"
+                        : "Send to ESP32 (USB)"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const cmd = JSON.stringify({ cmd: "SET_NET", ssid: cfgSsid, pass: cfgPass, broker: cfgHost });
+                      localStorage.setItem("amcs_net_cfg", JSON.stringify({ cfgSsid, cfgPass, cfgHost, cfgDeviceId }));
+                      navigator.clipboard.writeText(cmd);
+                      setCfgCopied("net");
+                      setTimeout(() => setCfgCopied(null), 1500);
+                    }}
+                    className="rounded-none border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium"
+                  >
+                    {cfgCopied === "net" ? "Copied" : "Copy"}
+                  </button>
+                </div>
               </div>
               <pre className={`overflow-x-auto p-2.5 font-mono text-[11px] ${isLight ? "bg-zinc-900/5" : "bg-black/50"}`}>
                 {JSON.stringify({ cmd: "SET_NET", ssid: cfgSsid, pass: cfgPass, broker: cfgHost })}
@@ -1012,6 +1038,11 @@ export default function HomePage() {
                     <p className="text-[11px] text-zinc-500">
                       Published: {new Date(updateInfo.published_at).toLocaleString()}
                     </p>
+                  )}
+                  {updateInfo.release_notes && (
+                    <pre className="mt-2 max-h-36 overflow-y-auto whitespace-pre-wrap rounded-none border border-white/10 bg-black/40 p-2.5 font-sans text-[11px] leading-relaxed text-zinc-300">
+                      {updateInfo.release_notes}
+                    </pre>
                   )}
                 </>
               )}

@@ -204,6 +204,7 @@ def check_system_update(
                     "current_version": current_version,
                     "latest_version": tag,
                     "published_at": rel_json.get("published_at"),
+                    "release_notes": rel_json.get("body", ""),
                     "update_available": parse_ver_tuple(tag) > parse_ver_tuple(current_version),
                     "source": "releases",
                 }
