@@ -632,28 +632,45 @@ export default function HomePage() {
             <button
               type="button"
               onClick={connectWebSerial}
-              className={`flex flex-1 items-center justify-center gap-1 rounded-none py-1.5 text-[11px] font-medium transition ${
+              className={`flex flex-1 items-center justify-center gap-1 rounded-none border py-1.5 text-[11px] font-medium transition ${
                 serialConnected
-                  ? "bg-emerald-500/25 text-emerald-300"
-                  : "bg-white/10 hover:bg-white/15"
+                  ? isLight
+                    ? "border-zinc-900 bg-zinc-900 text-white"
+                    : "border-white/40 bg-white/20 text-white"
+                  : isLight
+                    ? "border-zinc-900/15 bg-white text-zinc-800 hover:bg-zinc-900/5"
+                    : "border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10"
               }`}
             >
               <Usb className="h-3 w-3" />
-              <span>Serial</span>
+              <span>{serialConnected ? "Serial (On)" : "Serial"}</span>
             </button>
             <button
               type="button"
               onClick={connectWebSocket}
-              className={`flex flex-1 items-center justify-center gap-1 rounded-none py-1.5 text-[11px] font-medium transition ${
+              className={`flex flex-1 items-center justify-center gap-1 rounded-none border py-1.5 text-[11px] font-medium transition ${
                 wsConnected
-                  ? "bg-emerald-500/25 text-emerald-300"
-                  : "bg-white/10 hover:bg-white/15"
+                  ? isLight
+                    ? "border-zinc-900 bg-zinc-900 text-white"
+                    : "border-white/40 bg-white/20 text-white"
+                  : isLight
+                    ? "border-zinc-900/15 bg-white text-zinc-800 hover:bg-zinc-900/5"
+                    : "border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10"
               }`}
             >
               <Wifi className="h-3 w-3" />
-              <span>WS</span>
+              <span>{wsConnected ? "Wi-Fi / WS (On)" : "Wi-Fi / WS"}</span>
             </button>
           </div>
+          {(serialConnected || wsConnected) && (
+            <p className={`mt-1.5 text-center text-[10px] ${isLight ? "text-zinc-600" : "text-zinc-400"}`}>
+              {serialConnected && wsConnected
+                ? "Connected: Serial + WS"
+                : serialConnected
+                  ? "Connected via USB Serial"
+                  : "Connected via WebSocket"}
+            </p>
+          )}
         </aside>
       )}
 
