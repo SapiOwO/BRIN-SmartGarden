@@ -70,6 +70,9 @@ OneWire oneWire(ONEWIRE_PIN);
 DallasTemperature waterSensor(&oneWire);
 I2CKeyPad *keyPad = nullptr;
 Preferences prefs;
+String netSsid   = WIFI_SSID;
+String netPass   = WIFI_PASSWORD;
+String netBroker = MQTT_BROKER;
 
 WiFiClient espClient;
 PubSubClient mqtt(espClient);
@@ -196,6 +199,36 @@ void handleCommand(String line) {
     return;
   }
 
+  if (line.indexOf("SET_NET") >= 0) {
+    auto extractStr = [&](const char *key, const String &fallback) -> String {
+      int idx = line.indexOf(key);
+      if (idx < 0) return fallback;
+      int colon = line.indexOf(':', idx);
+      if (colon < 0) return fallback;
+      int q1 = line.indexOf('"', colon + 1);
+      if (q1 < 0) return fallback;
+      int q2 = line.indexOf('"', q1 + 1);
+      if (q2 <= q1) return fallback;
+      return line.substring(q1 + 1, q2);
+    };
+    netSsid   = extractStr("\"ssid\"", netSsid);
+    netPass   = extractStr("\"pass\"", netPass);
+    netBroker = extractStr("\"broker\"", netBroker);
+    prefs.begin("net", false);
+    prefs.putString("ssid", netSsid);
+    prefs.putString("pass", netPass);
+    prefs.putString("broker", netBroker);
+    prefs.end();
+    if (WIFI_ENABLED) {
+      WiFi.disconnect();
+      WiFi.begin(netSsid.c_str(), netPass.c_str());
+      mqtt.setServer(netBroker.c_str(), MQTT_PORT);
+    }
+    Serial.printf("{\"ack\":\"SET_NET\",\"ssid\":\"%s\",\"broker\":\"%s\"}\n",
+                  netSsid.c_str(), netBroker.c_str());
+    return;
+  }
+
   if (line.indexOf("CALIBRATE") >= 0) {
     phNeutralV = extractJsonFloat(line, "\"ph_neutral_v\"", phNeutralV);
     phSlopeV   = extractJsonFloat(line, "\"ph_slope_v\"", phSlopeV);
@@ -258,7 +291,7 @@ void maintainNetwork() {
   if (WiFi.status() != WL_CONNECTED) {
     if (now - lastNetRetry >= NET_RETRY_INTERVAL) {
       lastNetRetry = now;
-      WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+      WiFi.begin(netSsid.c_str(), netPass.c_str());
     }
     return;
   }
@@ -387,10 +420,16 @@ void setup() {
     }
   }
 
+  prefs.begin("net", true);
+  netSsid   = prefs.getString("ssid", WIFI_SSID);
+  netPass   = prefs.getString("pass", WIFI_PASSWORD);
+  netBroker = prefs.getString("broker", MQTT_BROKER);
+  prefs.end();
+
   if (WIFI_ENABLED) {
     WiFi.mode(WIFI_STA);
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-    mqtt.setServer(MQTT_BROKER, MQTT_PORT);
+    WiFi.begin(netSsid.c_str(), netPass.c_str());
+    mqtt.setServer(netBroker.c_str(), MQTT_PORT);
     mqtt.setCallback(mqttCallback);
   }
 

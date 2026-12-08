@@ -103,11 +103,41 @@ def test_ported_aiserver_endpoints():
 
 
 def test_history_query_timescaledb_and_fallback():
-    ts_sql = build_history_query(use_timescaledb=True)
-    assert "FROM sensor_telemetry_5m" in ts_sql
+    ts_sql = build_history_query(use_timescaledb=True, bucket_interval="5m")
+    assert "time_bucket('5 minutes', time)" in ts_sql
 
-    pg_sql = build_history_query(use_timescaledb=False)
+    pg_sql = build_history_query(use_timescaledb=False, bucket_interval="1h")
     assert "date_trunc('hour', time)" in pg_sql
+
+    raw_sql = build_history_query(use_timescaledb=True, bucket_interval="raw")
+    assert "time AS bucket" in raw_sql
+    assert "pump_1" in raw_sql
+
+
+def test_telemetry_export_csv_endpoint(monkeypatch):
+    monkeypatch.setattr(
+        "backend.app.fetch_telemetry_history",
+        lambda device_id, bucket_interval, limit: [
+            {
+                "bucket": "2026-12-08T10:00:00Z",
+                "device_id": device_id,
+                "air_temp": 26.0,
+                "air_hum": 37.0,
+                "light_pct": 57,
+                "water_ph": 5.03,
+                "water_tds": 28.0,
+                "water_temp": 22.1,
+                "pump_1": 0,
+                "pump_2": 0,
+                "pump_3": 0,
+            }
+        ],
+    )
+    res = client.get("/api/telemetry/export.csv?device_id=ESP32-AMCS-01&bucket=raw&limit=10")
+    assert res.status_code == 200
+    assert "text/csv" in res.headers["content-type"]
+    assert "air_temp,air_hum,light_pct,water_ph,water_tds,water_temp" in res.text
+    assert "26.0,37.0,57,5.03,28.0,22.1" in res.text
 
 
 def test_raw_jsonl_logger(tmp_path):
@@ -119,12 +149,23 @@ def test_raw_jsonl_logger(tmp_path):
 
 
 def test_system_check_update_endpoint():
-    res = client.get("/api/system/check-update")
-    assert res.status_code == 200
-    body = res.json()
-    assert "current_version" in body
-    assert "latest_version" in body
-    assert "update_available" in body
+    res_stable = client.get("/api/system/check-update?channel=stable")
+    assert res_stable.status_code == 200
+    body_stable = res_stable.json()
+    assert body_stable["channel"] == "stable"
+    assert "current_version" in body_stable
+    assert "latest_version" in body_stable
+    assert "published_at" in body_stable
+    assert "update_available" in body_stable
+
+    res_dev = client.get("/api/system/check-update?channel=dev")
+    assert res_dev.status_code == 200
+    body_dev = res_dev.json()
+    assert body_dev["channel"] == "dev"
+    assert "current_sha" in body_dev
+    assert "latest_sha" in body_dev
+    assert "commit_date" in body_dev
+    assert "update_available" in body_dev
 
 
 def test_firmware_telemetry_normalization_with_nulls():
@@ -216,3 +257,51 @@ def test_firmware_ts_and_device_id_normalization():
     assert payload.device_id == "ESP32-AMCS-02"
     assert payload.air_temp == 26.1
     assert payload.pump_2 == 1
+
+
+def test_parse_ver_tuple_and_dev_sha_comparison(monkeypatch):
+    from backend.app import parse_ver_tuple
+
+    assert parse_ver_tuple("v0.1.0") == parse_ver_tuple("0.1.0")
+    assert not (parse_ver_tuple("v0.1.0") > parse_ver_tuple("0.1.0"))
+    assert parse_ver_tuple("v0.2.1") > parse_ver_tuple("0.2.0")
+
+    class _FakeResp:
+        def __init__(self, payload):
+            self.status_code = 200
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    class _FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url):
+            return _FakeResp(
+                {
+                    "sha": "ABCDEF1234567890",
+                    "commit": {
+                        "committer": {"date": "2026-12-07T03:00:00Z"},
+                        "message": "feat: test commit\n\ndetails",
+                    },
+                }
+            )
+
+    monkeypatch.setattr("backend.app.httpx.Client", _FakeClient)
+    monkeypatch.setenv("GIT_SHA", "abcdef1")
+    res_same = client.get("/api/system/check-update?channel=dev").json()
+    assert res_same["update_available"] is False
+    assert res_same["latest_sha"] == "abcdef1"
+
+    monkeypatch.setenv("GIT_SHA", "1111111")
+    res_diff = client.get("/api/system/check-update?channel=dev").json()
+    assert res_diff["update_available"] is True
+    assert res_diff["commit_date"] == "2026-12-07T03:00:00Z"

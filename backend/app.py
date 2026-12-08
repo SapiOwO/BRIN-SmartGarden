@@ -2,11 +2,16 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import subprocess
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Any, Literal
 
+import csv
+import io
 import httpx
-from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import StreamingResponse
+from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -88,7 +93,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="SmartGarden BRIN AMCS Backend",
-    version="0.2.0",
+    version="0.1.0",
     lifespan=lifespan,
 )
 
@@ -122,36 +127,105 @@ def health_check() -> dict[str, str]:
     return {"status": "ok", "service": "smartgarden-brin-backend"}
 
 
+def parse_ver_tuple(ver: str) -> tuple[int, ...]:
+    """Parse a semantic version string (e.g. 'v0.1.0' or '0.2.0-dev') into a comparable tuple."""
+    cleaned = ver.strip().lstrip("vV").split("-")[0]
+    parts: list[int] = []
+    for p in cleaned.split("."):
+        digits = "".join(ch for ch in p if ch.isdigit())
+        if digits:
+            parts.append(int(digits))
+    return tuple(parts) if parts else (0,)
+
+
+def _resolve_local_sha() -> str:
+    env_sha = os.getenv("GIT_SHA", "").strip()
+    if env_sha and env_sha.lower() != "local":
+        return env_sha[:7].lower()
+    return "local"
+
+
 @app.get("/api/system/check-update")
-def check_system_update() -> dict[str, Any]:
-    """Query GitHub releases/tags for SapiOwO/BRIN-SmartGarden."""
+def check_system_update(
+    channel: Literal["stable", "dev"] | None = Query(default=None),
+) -> dict[str, Any]:
+    """Query GitHub releases/tags (stable) or dev branch commits (dev) for SapiOwO/BRIN-SmartGarden."""
     repo = "SapiOwO/BRIN-SmartGarden"
+    active_channel = channel or os.getenv("APP_CHANNEL", "stable")
+    if active_channel not in {"stable", "dev"}:
+        active_channel = "stable"
     current_version = app.version
+    current_channel = os.getenv("APP_CHANNEL", "stable")
+    if current_channel not in {"stable", "dev"}:
+        current_channel = "stable"
+    current_sha = _resolve_local_sha()
+
+    if active_channel == "dev":
+        try:
+            with httpx.Client(timeout=4.0) as client:
+                resp = client.get(f"https://api.github.com/repos/{repo}/commits/dev")
+                if resp.status_code == 200:
+                    data = resp.json()
+                    latest_sha = (str(data.get("sha", ""))[:7] or current_sha).lower()
+                    commit_obj = data.get("commit", {})
+                    commit_date = commit_obj.get("committer", {}).get("date")
+                    commit_message = str(commit_obj.get("message", "")).splitlines()[0] if commit_obj.get("message") else ""
+                    return {
+                        "channel": "dev", "current_channel": current_channel,
+                        "current_version": current_version,
+                        "current_sha": current_sha,
+                        "latest_sha": latest_sha,
+                        "commit_date": commit_date,
+                        "commit_message": commit_message,
+                        "update_available": current_sha != "local" and current_sha != latest_sha,
+                        "source": "dev_branch",
+                    }
+        except Exception:
+            pass
+        return {
+            "channel": "dev", "current_channel": current_channel,
+            "current_version": current_version,
+            "current_sha": current_sha,
+            "latest_sha": current_sha,
+            "commit_date": None,
+            "commit_message": "",
+            "update_available": False,
+            "source": "offline",
+        }
+
     try:
         with httpx.Client(timeout=4.0) as client:
             rel = client.get(f"https://api.github.com/repos/{repo}/releases/latest")
             if rel.status_code == 200:
-                tag = rel.json().get("tag_name", current_version)
+                rel_json = rel.json()
+                tag = rel_json.get("tag_name", current_version)
                 return {
+                    "channel": "stable", "current_channel": current_channel,
                     "current_version": current_version,
                     "latest_version": tag,
-                    "update_available": tag.lstrip("v") != current_version,
+                    "published_at": rel_json.get("published_at"),
+                    "release_notes": rel_json.get("body", ""),
+                    "update_available": parse_ver_tuple(tag) > parse_ver_tuple(current_version),
                     "source": "releases",
                 }
             tags = client.get(f"https://api.github.com/repos/{repo}/tags")
             if tags.status_code == 200 and tags.json():
                 tag = tags.json()[0].get("name", current_version)
                 return {
+                    "channel": "stable", "current_channel": current_channel,
                     "current_version": current_version,
                     "latest_version": tag,
-                    "update_available": tag.lstrip("v") != current_version,
+                    "published_at": None,
+                    "update_available": parse_ver_tuple(tag) > parse_ver_tuple(current_version),
                     "source": "tags",
                 }
     except Exception:
         pass
     return {
+        "channel": "stable", "current_channel": current_channel,
         "current_version": current_version,
         "latest_version": current_version,
+        "published_at": None,
         "update_available": False,
         "source": "offline",
     }
@@ -170,10 +244,48 @@ def get_latest(device_id: str = "ESP32-AMCS-01") -> dict[str, Any]:
 @app.get("/api/telemetry/history")
 def get_history(
     device_id: str = "ESP32-AMCS-01",
-    bucket: str = "5 minutes",
+    bucket: str = "5m",
     limit: int = 100,
 ) -> list[dict[str, Any]]:
     return fetch_telemetry_history(device_id=device_id, bucket_interval=bucket, limit=limit)
+
+
+@app.get("/api/telemetry/export.csv")
+def export_telemetry_csv(
+    device_id: str = "ESP32-AMCS-01",
+    bucket: str = "raw",
+    limit: int = 500,
+) -> StreamingResponse:
+    """Export historical telemetry rows as a downloadable CSV for researchers."""
+    rows = fetch_telemetry_history(device_id=device_id, bucket_interval=bucket, limit=limit)
+    buf = io.StringIO()
+    fieldnames = [
+        "bucket",
+        "device_id",
+        "air_temp",
+        "air_hum",
+        "light_pct",
+        "water_ph",
+        "water_tds",
+        "water_temp",
+        "pump_1",
+        "pump_2",
+        "pump_3",
+    ]
+    writer = csv.DictWriter(buf, fieldnames=fieldnames, extrasaction="ignore")
+    writer.writeheader()
+    for row in rows:
+        cleaned = {
+            k: round(v, 3) if isinstance(v, float) else v
+            for k, v in row.items()
+        }
+        writer.writerow(cleaned)
+    buf.seek(0)
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{device_id}_{bucket}_telemetry.csv"'},
+    )
 
 
 @app.post("/api/telemetry/ingest")

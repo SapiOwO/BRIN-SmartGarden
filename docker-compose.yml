@@ -1,6 +1,6 @@
 services:
   smartgarden-db:
-    image: timescale/timescaledb-ha:pg16
+    image: timescale/timescaledb-ha:pg18
     container_name: smartgarden_timescaledb
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}

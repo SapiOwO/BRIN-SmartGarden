@@ -23,10 +23,44 @@ tags:
 | **CS-06** | All-In-One Release & GHCR Alignment | 2026-12-01 | Added root `Dockerfile`, `/api/system/check-update`, and GHCR `v*.*.*` workflow |
 | **CS-07** | Firmware Serial-JSON & HMI Unification | 2026-12-02 | Merged bench-verified TFT/keypad firmware with bidirectional JSON Serial; aligned backend, HUD, and 30 s pump cap |
 | **CS-08** | DS3231 Offline RTC, Wi-Fi MQTT & Peripheral Audit | 2026-12-03 | Added `ZS-042 DS3231` (`0x68`), non-blocking `PubSubClient` LWT, `esp_task_wdt`, I2C recovery, and `TS-300B` `NULL`-safe exclusion |
+| **CS-09** | Live Telemetry Hydration, Sim Isolation & Dual-Channel | 2026-12-07 | Removed mock defaults, isolated `Simulation Mode`, and hardened `parse_ver_tuple()` + 7-char SHA comparison |
+| **CS-10** | GHCR CI/CD on SHA-256 Repo & All-In-One Dockerfile | 2026-12-07 | Replaced `actions/checkout@v4` with `git clone` for SHA-256 compatibility and guarded `pgvector` in `db/init.sql` |
+| **CS-11** | Local-to-Docker PG18 + TimescaleDB + pgvector 1:1 Parity | 2026-12-07 | Pinned Node 22, Python 3.12, and PostgreSQL 18 + TimescaleDB 2.32.2 + pgvector 0.8.7 in `Dockerfile` and `docker-compose.yml` |
+| **CS-12** | 52px Sidebar, Historical Explorer & NVS Wi-Fi Provisioning | 2026-12-08 | Added 52px left sidebar (3D Twin / History + CSV Export / Hardware & Server Setup) and NVS `SET_NET` provisioning |
 
 ---
 
-## CS-01: DHT22 to DHT11 Replacement
+## CS-12: 52px Sidebar, Historical Explorer & NVS Wi-Fi Provisioning
+### 1. What
+Added a minimalist 52px left icon sidebar (`3D Digital Twin`, `Historical Telemetry & Logs`, `Hardware & Server Setup`), `GET /api/telemetry/export.csv` + `raw`/`1m`/`5m`/`1h`/`1d` history intervals, and NVS-persisted `SET_NET` Wi-Fi/MQTT provisioning in `firmware/AMCS-DigitalTwin.ino`.
+### 2. Who
+BRIN researchers (historical data & CSV export) and field deployers (zero-reflash Wi-Fi/broker setup).
+### 3. When
+2026-12-08 (after live USB Serial hardware verification).
+### 4. Where
+`backend/services/timescaledb_service.py`, `backend/app.py`, `src/app/page.tsx`, `firmware/AMCS-DigitalTwin.ino`.
+### 5. Why
+USB Serial resets the ESP32 on connect and disconnects on page refresh; researchers need persistent Wi-Fi/MQTT telemetry, time-bucketed history (`Seconds` to `Days`), CSV export, and a zero-friction setup UI.
+### 6. How
+1. Extended `build_history_query()` for `raw`, `1m`, `5m`, `1h`, and `1d` intervals and added `GET /api/telemetry/export.csv`.
+2. Added the 52px sidebar and Views 2 & 3 in `src/app/page.tsx`.
+3. Added `Preferences` `"net"` namespace + `SET_NET` serial JSON handler in `firmware/AMCS-DigitalTwin.ino`.
+### 1. What
+Eliminated version drift between the local Windows development environment and Docker by upgrading the All-In-One `Dockerfile` and `docker-compose.yml` from `Node 18 + PG 15/16` to `Node 22 + Python 3.12 + PostgreSQL 18 + TimescaleDB 2.32.2 + pgvector 0.8.7`.
+### 2. Who
+Backend, DevOps, and Database maintainers.
+### 3. When
+2026-12-07 (during `dev` channel container verification).
+### 4. Where
+`Dockerfile`, `docker-compose.yml`, and `docs/ARCHITECTURE.md` / `docs/TOOLS.md`.
+### 5. Why
+- The previous `Dockerfile` used `node:18-bullseye-slim` (causing Next.js 16 `>=20.9.0` startup failure) and `postgresql-15` (lagging behind local PostgreSQL 18).
+- Pinning `postgresql-18`, `postgresql-18-pgvector` (`0.8.7`), and `timescaledb-2-postgresql-18` (`2.32.2`) via PGDG and TimescaleDB apt repositories—with `shared_preload_libraries = 'timescaledb'`—gives 1:1 parity with local PG18 while keeping true TimescaleDB hypertables (`sensor_telemetry`, `actuator_logs`) active in Docker.
+### 6. How
+1. Updated `Dockerfile` to `node:22-bookworm-slim` + `python:3.12-slim-bookworm` + PGDG/TimescaleDB apt repos installing `postgresql-18`, `postgresql-18-pgvector`, and `timescaledb-2-postgresql-18`.
+2. Updated `docker-compose.yml` `db` service image to `timescale/timescaledb-ha:pg18`.
+3. Verified `docker build -t brin-smartgarden:pg18-parity .` and container smoke test (`\dx` showing `timescaledb 2.32.2` and `vector 0.8.7`, both hypertables created, Next.js `:3000` `200 OK`, FastAPI `:8000/health` `ok`).
+   - **Local Non-Docker Note:** On Windows PG 18.x, `timescaledb-2.32.1.dll` can hit a minor-build ABI mismatch (`The specified procedure could not be found`), whereas Linux Docker (`timescaledb-2-postgresql-18` `2.32.2`) matches exact PG 18 headers. Local non-Docker users (`python main.py`) automatically use the standard PostgreSQL `date_trunc` / 5-minute bucket fallback in `timescaledb_service.py` with zero setup friction.
 ### 1. What
 Factory-defective white `DHT22 (V102)` module exhibited `+51.2°C` bit-shift spikes (`24°C` → `75°C`) and `DHTesp` timeout errors.
 ### 2. Who
@@ -159,3 +193,37 @@ Untethered greenhouse operation requires accurate offline timestamps, automatic 
 ### 6. How
 - Wired `ZS-042 DS3231` (`0x68`) on the shared `3.3V` I2C bus (`GPIO 21/22`) and included `device_id` + `ts` in every telemetry frame.
 - Implemented `recoverI2CBus()` (9-clock `SCL` pulse + STOP), `esp_task_wdt_init(10, true)`, async `DS18B20` (`setWaitForConversion(false)`), and MQTT LWT on `brin/water/ESP32-AMCS-01/status`.
+
+---
+
+## CS-09: Live Telemetry Hydration, Simulation Isolation & Dual-Channel Update Checker
+### 1. What
+Eliminated hardcoded mock sensor defaults in `src/app/page.tsx`, isolated demo sliders behind `Simulation Mode`, and hardened `GET /api/system/check-update` with `parse_ver_tuple()` and lowercase 7-char SHA normalization.
+### 2. Who
+Full-stack & release engineering maintainers.
+### 3. Where
+`src/app/page.tsx`, `backend/app.py`, `backend/tests/test_backend.py`, and `.github/workflows/docker-publish.yml`.
+### 4. When
+2026-12-07 on branch `dev`.
+### 5. Why
+Mock defaults triggered false stress chlorosis before live telemetry arrived, and naive string comparison (`v0.1.0` vs `0.1.0` or 40-char vs 7-char SHA) caused false-positive update alerts.
+### 6. How
+- Replaced `INITIAL_TELEMETRY` with `EMPTY_TELEMETRY` (`null` → `--`), hydrated from `GET /api/telemetry/latest`, and gated demo sliders behind `Simulation Mode (Demo Override)`.
+- Added `parse_ver_tuple()` for `channel=stable` and lowercase 7-char `[:7].lower()` SHA normalization for `channel=dev`.
+
+---
+
+## CS-10: GHCR CI/CD on SHA-256 Repo & All-In-One Dockerfile
+### 1. What
+GitHub Actions `Build and Push Docker Image to GHCR` failed at `actions/checkout@v4`, and `Dockerfile` failed on `apt-get install postgresql-15-pgvector` in Debian Bookworm.
+### 2. Who
+DevOps / release pipeline maintainers.
+### 3. Where
+`.github/workflows/docker-publish.yml`, `Dockerfile`, and `db/init.sql`.
+### 4. When
+2026-12-07 on branch `dev`.
+### 5. Why
+`actions/checkout@v4` does not cleanly support Git `SHA-256` repositories, and `postgresql-15-pgvector` is not in Debian Bookworm's default apt repositories.
+### 6. How
+- Replaced `actions/checkout@v4` with direct `git clone --depth 1 --branch "${GITHUB_REF_NAME}"` using `GITHUB_TOKEN` (preserving `SHA-256`).
+- Removed `postgresql-15-pgvector` from `Dockerfile` and wrapped `CREATE EXTENSION IF NOT EXISTS vector;` in `db/init.sql` inside `DO $$ ... EXCEPTION WHEN OTHERS $$`.
