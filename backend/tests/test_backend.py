@@ -103,11 +103,41 @@ def test_ported_aiserver_endpoints():
 
 
 def test_history_query_timescaledb_and_fallback():
-    ts_sql = build_history_query(use_timescaledb=True)
-    assert "FROM sensor_telemetry_5m" in ts_sql
+    ts_sql = build_history_query(use_timescaledb=True, bucket_interval="5m")
+    assert "time_bucket('5 minutes', time)" in ts_sql
 
-    pg_sql = build_history_query(use_timescaledb=False)
+    pg_sql = build_history_query(use_timescaledb=False, bucket_interval="1h")
     assert "date_trunc('hour', time)" in pg_sql
+
+    raw_sql = build_history_query(use_timescaledb=True, bucket_interval="raw")
+    assert "time AS bucket" in raw_sql
+    assert "pump_1" in raw_sql
+
+
+def test_telemetry_export_csv_endpoint(monkeypatch):
+    monkeypatch.setattr(
+        "backend.app.fetch_telemetry_history",
+        lambda device_id, bucket_interval, limit: [
+            {
+                "bucket": "2026-12-08T10:00:00Z",
+                "device_id": device_id,
+                "air_temp": 26.0,
+                "air_hum": 37.0,
+                "light_pct": 57,
+                "water_ph": 5.03,
+                "water_tds": 28.0,
+                "water_temp": 22.1,
+                "pump_1": 0,
+                "pump_2": 0,
+                "pump_3": 0,
+            }
+        ],
+    )
+    res = client.get("/api/telemetry/export.csv?device_id=ESP32-AMCS-01&bucket=raw&limit=10")
+    assert res.status_code == 200
+    assert "text/csv" in res.headers["content-type"]
+    assert "air_temp,air_hum,light_pct,water_ph,water_tds,water_temp" in res.text
+    assert "26.0,37.0,57,5.03,28.0,22.1" in res.text
 
 
 def test_raw_jsonl_logger(tmp_path):

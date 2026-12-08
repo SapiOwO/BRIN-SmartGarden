@@ -7,7 +7,10 @@ import subprocess
 from contextlib import asynccontextmanager
 from typing import Any, Literal
 
+import csv
+import io
 import httpx
+from fastapi.responses import StreamingResponse
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -240,10 +243,44 @@ def get_latest(device_id: str = "ESP32-AMCS-01") -> dict[str, Any]:
 @app.get("/api/telemetry/history")
 def get_history(
     device_id: str = "ESP32-AMCS-01",
-    bucket: str = "5 minutes",
+    bucket: str = "5m",
     limit: int = 100,
 ) -> list[dict[str, Any]]:
     return fetch_telemetry_history(device_id=device_id, bucket_interval=bucket, limit=limit)
+
+
+@app.get("/api/telemetry/export.csv")
+def export_telemetry_csv(
+    device_id: str = "ESP32-AMCS-01",
+    bucket: str = "raw",
+    limit: int = 500,
+) -> StreamingResponse:
+    """Export historical telemetry rows as a downloadable CSV for researchers."""
+    rows = fetch_telemetry_history(device_id=device_id, bucket_interval=bucket, limit=limit)
+    buf = io.StringIO()
+    fieldnames = [
+        "bucket",
+        "device_id",
+        "air_temp",
+        "air_hum",
+        "light_pct",
+        "water_ph",
+        "water_tds",
+        "water_temp",
+        "pump_1",
+        "pump_2",
+        "pump_3",
+    ]
+    writer = csv.DictWriter(buf, fieldnames=fieldnames, extrasaction="ignore")
+    writer.writeheader()
+    for row in rows:
+        writer.writerow(row)
+    buf.seek(0)
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{device_id}_{bucket}_telemetry.csv"'},
+    )
 
 
 @app.post("/api/telemetry/ingest")

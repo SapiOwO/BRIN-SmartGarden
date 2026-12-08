@@ -26,10 +26,25 @@ tags:
 | **CS-09** | Live Telemetry Hydration, Sim Isolation & Dual-Channel | 2026-12-07 | Removed mock defaults, isolated `Simulation Mode`, and hardened `parse_ver_tuple()` + 7-char SHA comparison |
 | **CS-10** | GHCR CI/CD on SHA-256 Repo & All-In-One Dockerfile | 2026-12-07 | Replaced `actions/checkout@v4` with `git clone` for SHA-256 compatibility and guarded `pgvector` in `db/init.sql` |
 | **CS-11** | Local-to-Docker PG18 + TimescaleDB + pgvector 1:1 Parity | 2026-12-07 | Pinned Node 22, Python 3.12, and PostgreSQL 18 + TimescaleDB 2.32.2 + pgvector 0.8.7 in `Dockerfile` and `docker-compose.yml` |
+| **CS-12** | 52px Sidebar, Historical Explorer & NVS Wi-Fi Provisioning | 2026-12-08 | Added 52px left sidebar (3D Twin / History + CSV Export / Hardware & Server Setup) and NVS `SET_NET` provisioning |
 
 ---
 
-## CS-11: Local-to-Docker PG18 + TimescaleDB + pgvector 1:1 Parity
+## CS-12: 52px Sidebar, Historical Explorer & NVS Wi-Fi Provisioning
+### 1. What
+Added a minimalist 52px left icon sidebar (`3D Digital Twin`, `Historical Telemetry & Logs`, `Hardware & Server Setup`), `GET /api/telemetry/export.csv` + `raw`/`1m`/`5m`/`1h`/`1d` history intervals, and NVS-persisted `SET_NET` Wi-Fi/MQTT provisioning in `firmware/AMCS-DigitalTwin.ino`.
+### 2. Who
+BRIN researchers (historical data & CSV export) and field deployers (zero-reflash Wi-Fi/broker setup).
+### 3. When
+2026-12-08 (after live USB Serial hardware verification).
+### 4. Where
+`backend/services/timescaledb_service.py`, `backend/app.py`, `src/app/page.tsx`, `firmware/AMCS-DigitalTwin.ino`.
+### 5. Why
+USB Serial resets the ESP32 on connect and disconnects on page refresh; researchers need persistent Wi-Fi/MQTT telemetry, time-bucketed history (`Seconds` to `Days`), CSV export, and a zero-friction setup UI.
+### 6. How
+1. Extended `build_history_query()` for `raw`, `1m`, `5m`, `1h`, and `1d` intervals and added `GET /api/telemetry/export.csv`.
+2. Added the 52px sidebar and Views 2 & 3 in `src/app/page.tsx`.
+3. Added `Preferences` `"net"` namespace + `SET_NET` serial JSON handler in `firmware/AMCS-DigitalTwin.ino`.
 ### 1. What
 Eliminated version drift between the local Windows development environment and Docker by upgrading the All-In-One `Dockerfile` and `docker-compose.yml` from `Node 18 + PG 15/16` to `Node 22 + Python 3.12 + PostgreSQL 18 + TimescaleDB 2.32.2 + pgvector 0.8.7`.
 ### 2. Who

@@ -4,8 +4,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   Activity,
   ArrowUpCircle,
+  Box,
   Check,
   Copy,
+  Database,
+  Download,
   Eye,
   EyeOff,
   Moon,
@@ -16,6 +19,7 @@ import {
   Upload,
   Usb,
   Wifi,
+  Wrench,
   X,
 } from "lucide-react";
 import SceneViewer, { type BackgroundTheme } from "@/components/SceneViewer";
@@ -96,7 +100,16 @@ export default function HomePage() {
   const [telemetryOpen, setTelemetryOpen] = useState<boolean>(false);
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [zoom, setZoom] = useState<number>(DEFAULT_ZOOM);
-  const [growthStage, setGrowthStage] = useState<number>(1);
+  const [growthStage] = useState<number>(1);
+  const [activeView, setActiveView] = useState<"twin" | "history" | "setup">("twin");
+  const [historyBucket, setHistoryBucket] = useState<"raw" | "1m" | "5m" | "1h" | "1d">("5m");
+  const [historyRows, setHistoryRows] = useState<Array<Record<string, unknown>>>([]);
+  const [historyLoading, setHistoryLoading] = useState<boolean>(false);
+  const [cfgSsid, setCfgSsid] = useState<string>("YOUR_WIFI_SSID");
+  const [cfgPass, setCfgPass] = useState<string>("YOUR_WIFI_PASSWORD");
+  const [cfgHost, setCfgHost] = useState<string>("192.168.1.100");
+  const [cfgDeviceId, setCfgDeviceId] = useState<string>("ESP32-AMCS-01");
+  const [cfgCopied, setCfgCopied] = useState<string | null>(null);
   const [telemetry, setTelemetry] = useState<TelemetryState>(EMPTY_TELEMETRY);
   const [hasSignal, setHasSignal] = useState<boolean>(false);
   const [actionStatus, setActionStatus] = useState<string | null>(null);
@@ -295,6 +308,24 @@ export default function HomePage() {
   }, []);
 
   const isLight = theme === "light";
+  const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+
+  useEffect(() => {
+    if (activeView !== "history") return;
+    let cancelled = false;
+    fetch(`${apiBase}/api/telemetry/history?device_id=ESP32-AMCS-01&bucket=${historyBucket}&limit=100`)
+      .then((res) => (res.ok ? res.json() : []))
+      .then((rows) => {
+        if (!cancelled && Array.isArray(rows)) setHistoryRows(rows);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setHistoryLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeView, historyBucket]);
 
   return (
     <main
@@ -308,6 +339,49 @@ export default function HomePage() {
       onDragLeave={() => setIsDragging(false)}
       onDrop={handleDrop}
     >
+      {/* Minimalist 52px Left Icon Sidebar */}
+      {hudVisible && (
+        <nav
+          aria-label="Workspace Views"
+          className={`fixed top-0 left-0 z-30 flex h-full w-[52px] flex-col items-center gap-2 border-r py-3 backdrop-blur-md ${
+            isLight
+              ? "border-zinc-900/10 bg-white/80 text-zinc-700"
+              : "border-white/10 bg-zinc-950/80 text-zinc-300"
+          }`}
+        >
+          {(
+            [
+              { id: "twin", label: "3D Digital Twin", icon: Box },
+              { id: "history", label: "Historical Telemetry & Logs", icon: Database },
+              { id: "setup", label: "Hardware & Server Setup", icon: Wrench },
+            ] as const
+          ).map((item) => {
+            const Icon = item.icon;
+            const active = activeView === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveView(item.id)}
+                title={item.label}
+                aria-label={item.label}
+                className={`flex h-9 w-9 items-center justify-center rounded-none border transition ${
+                  active
+                    ? isLight
+                      ? "border-emerald-600/40 bg-emerald-500/15 text-emerald-800"
+                      : "border-emerald-400/40 bg-emerald-500/20 text-emerald-300"
+                    : isLight
+                      ? "border-transparent hover:bg-zinc-900/5"
+                      : "border-transparent hover:bg-white/10"
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+              </button>
+            );
+          })}
+        </nav>
+      )}
+
       {/* Full-screen 3D Viewport */}
       <div className="h-full w-full">
         <SceneViewer
@@ -652,6 +726,227 @@ export default function HomePage() {
           </button>
         </div>
       )}
+      {/* View 2: Historical Telemetry & Logs */}
+      {activeView === "history" && (
+        <section
+          className={`fixed inset-y-0 right-0 left-[52px] z-25 overflow-y-auto p-6 backdrop-blur-md ${
+            isLight ? "bg-white/90 text-zinc-900" : "bg-zinc-950/90 text-zinc-100"
+          }`}
+        >
+          <div className="mx-auto max-w-5xl space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h1 className="text-base font-semibold">Historical Telemetry & Logs</h1>
+                <p className={`text-xs ${isLight ? "text-zinc-600" : "text-zinc-400"}`}>
+                  Stored PostgreSQL / TimescaleDB records for ESP32-AMCS-01
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {(
+                  [
+                    { id: "raw", label: "Seconds (Raw)" },
+                    { id: "1m", label: "1m" },
+                    { id: "5m", label: "5m" },
+                    { id: "1h", label: "1h" },
+                    { id: "1d", label: "1d" },
+                  ] as const
+                ).map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => setHistoryBucket(b.id)}
+                    className={`rounded-none border px-2.5 py-1 text-xs font-medium transition ${
+                      historyBucket === b.id
+                        ? isLight
+                          ? "border-emerald-600/40 bg-emerald-500/15 text-emerald-800"
+                          : "border-emerald-400/40 bg-emerald-500/20 text-emerald-300"
+                        : isLight
+                          ? "border-zinc-900/10 bg-zinc-900/5 text-zinc-700"
+                          : "border-white/10 bg-white/5 text-zinc-300"
+                    }`}
+                  >
+                    {b.label}
+                  </button>
+                ))}
+                <a
+                  href={`${apiBase}/api/telemetry/export.csv?device_id=ESP32-AMCS-01&bucket=${historyBucket}&limit=500`}
+                  className={`flex items-center gap-1.5 rounded-none border px-3 py-1 text-xs font-medium transition ${
+                    isLight
+                      ? "border-zinc-900/15 bg-zinc-900 text-white hover:bg-zinc-800"
+                      : "border-white/15 bg-white text-zinc-900 hover:bg-zinc-200"
+                  }`}
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Export CSV</span>
+                </a>
+              </div>
+            </div>
+
+            <div className={`overflow-x-auto border ${isLight ? "border-zinc-900/10" : "border-white/10"}`}>
+              <table className="w-full text-left text-xs tabular-nums">
+                <thead className={isLight ? "bg-zinc-900/5 text-zinc-700" : "bg-white/5 text-zinc-300"}>
+                  <tr>
+                    <th className="px-3 py-2">Timestamp</th>
+                    <th className="px-3 py-2">Air (°C)</th>
+                    <th className="px-3 py-2">RH (%)</th>
+                    <th className="px-3 py-2">Light (%)</th>
+                    <th className="px-3 py-2">pH</th>
+                    <th className="px-3 py-2">TDS (ppm)</th>
+                    <th className="px-3 py-2">H2O (°C)</th>
+                  </tr>
+                </thead>
+                <tbody className={`divide-y ${isLight ? "divide-zinc-900/10" : "divide-white/10"}`}>
+                  {historyLoading ? (
+                    <tr>
+                      <td colSpan={7} className="px-3 py-6 text-center text-zinc-500">
+                        Loading records...
+                      </td>
+                    </tr>
+                  ) : historyRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-3 py-6 text-center text-zinc-500">
+                        No stored records yet for this interval.
+                      </td>
+                    </tr>
+                  ) : (
+                    historyRows.map((row, idx) => (
+                      <tr key={idx}>
+                        <td className="px-3 py-1.5 font-mono text-[11px]">
+                          {row.bucket ? new Date(String(row.bucket)).toLocaleString() : "—"}
+                        </td>
+                        <td className="px-3 py-1.5">{row.air_temp != null ? Number(row.air_temp).toFixed(1) : "--"}</td>
+                        <td className="px-3 py-1.5">{row.air_hum != null ? Number(row.air_hum).toFixed(1) : "--"}</td>
+                        <td className="px-3 py-1.5">{row.light_pct != null ? Math.round(Number(row.light_pct)) : "--"}</td>
+                        <td className="px-3 py-1.5">{row.water_ph != null ? Number(row.water_ph).toFixed(2) : "--"}</td>
+                        <td className="px-3 py-1.5">{row.water_tds != null ? Math.round(Number(row.water_tds)) : "--"}</td>
+                        <td className="px-3 py-1.5">{row.water_temp != null ? Number(row.water_temp).toFixed(1) : "--"}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* View 3: Hardware & Server Setup */}
+      {activeView === "setup" && (
+        <section
+          className={`fixed inset-y-0 right-0 left-[52px] z-25 overflow-y-auto p-6 backdrop-blur-md ${
+            isLight ? "bg-white/90 text-zinc-900" : "bg-zinc-950/90 text-zinc-100"
+          }`}
+        >
+          <div className="mx-auto max-w-3xl space-y-5">
+            <div>
+              <h1 className="text-base font-semibold">Hardware & Server Setup</h1>
+              <p className={`text-xs ${isLight ? "text-zinc-600" : "text-zinc-400"}`}>
+                Generate ESP32 Wi-Fi / MQTT credentials, provision over USB Serial, or launch the remote Docker server.
+              </p>
+            </div>
+
+            <div className={`grid gap-3 border p-4 sm:grid-cols-2 ${isLight ? "border-zinc-900/10 bg-zinc-900/5" : "border-white/10 bg-white/5"}`}>
+              <label className="space-y-1 text-xs">
+                <span className="font-medium">Wi-Fi SSID</span>
+                <input
+                  type="text"
+                  value={cfgSsid}
+                  onChange={(e) => setCfgSsid(e.target.value)}
+                  className={`w-full rounded-none border px-2.5 py-1.5 text-xs outline-none ${
+                    isLight ? "border-zinc-900/15 bg-white" : "border-white/15 bg-zinc-900"
+                  }`}
+                />
+              </label>
+              <label className="space-y-1 text-xs">
+                <span className="font-medium">Wi-Fi Password</span>
+                <input
+                  type="text"
+                  value={cfgPass}
+                  onChange={(e) => setCfgPass(e.target.value)}
+                  className={`w-full rounded-none border px-2.5 py-1.5 text-xs outline-none ${
+                    isLight ? "border-zinc-900/15 bg-white" : "border-white/15 bg-zinc-900"
+                  }`}
+                />
+              </label>
+              <label className="space-y-1 text-xs">
+                <span className="font-medium">Server IP / Host (MQTT Broker)</span>
+                <input
+                  type="text"
+                  value={cfgHost}
+                  onChange={(e) => setCfgHost(e.target.value)}
+                  className={`w-full rounded-none border px-2.5 py-1.5 text-xs outline-none ${
+                    isLight ? "border-zinc-900/15 bg-white" : "border-white/15 bg-zinc-900"
+                  }`}
+                />
+              </label>
+              <label className="space-y-1 text-xs">
+                <span className="font-medium">Device ID</span>
+                <input
+                  type="text"
+                  value={cfgDeviceId}
+                  onChange={(e) => setCfgDeviceId(e.target.value)}
+                  className={`w-full rounded-none border px-2.5 py-1.5 text-xs outline-none ${
+                    isLight ? "border-zinc-900/15 bg-white" : "border-white/15 bg-zinc-900"
+                  }`}
+                />
+              </label>
+            </div>
+
+            <div className={`space-y-2 border p-4 ${isLight ? "border-zinc-900/10" : "border-white/10"}`}>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold">1. USB Serial Provisioning Command (No Reflash)</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const cmd = JSON.stringify({ cmd: "SET_NET", ssid: cfgSsid, pass: cfgPass, broker: cfgHost });
+                    navigator.clipboard.writeText(cmd);
+                    setCfgCopied("net");
+                    setTimeout(() => setCfgCopied(null), 1500);
+                  }}
+                  className="rounded-none border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium"
+                >
+                  {cfgCopied === "net" ? "Copied" : "Copy"}
+                </button>
+              </div>
+              <pre className={`overflow-x-auto p-2.5 font-mono text-[11px] ${isLight ? "bg-zinc-900/5" : "bg-black/50"}`}>
+                {JSON.stringify({ cmd: "SET_NET", ssid: cfgSsid, pass: cfgPass, broker: cfgHost })}
+              </pre>
+            </div>
+
+            <div className={`space-y-2 border p-4 ${isLight ? "border-zinc-900/10" : "border-white/10"}`}>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold">2. Remote Docker Server Launch</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const cmd = "docker run -d -p 3000:3000 -p 8000:8000 -v smartgarden-data:/app/data --name smartgarden-twin --restart always ghcr.io/sapiowo/brin-smartgarden:latest";
+                    navigator.clipboard.writeText(cmd);
+                    setCfgCopied("docker");
+                    setTimeout(() => setCfgCopied(null), 1500);
+                  }}
+                  className="rounded-none border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium"
+                >
+                  {cfgCopied === "docker" ? "Copied" : "Copy"}
+                </button>
+              </div>
+              <pre className={`overflow-x-auto p-2.5 font-mono text-[11px] ${isLight ? "bg-zinc-900/5" : "bg-black/50"}`}>
+                docker run -d -p 3000:3000 -p 8000:8000 -v smartgarden-data:/app/data --name smartgarden-twin --restart always ghcr.io/sapiowo/brin-smartgarden:latest
+              </pre>
+            </div>
+
+            <div className={`space-y-1.5 border p-4 text-xs ${isLight ? "border-zinc-900/10" : "border-white/10"}`}>
+              <p className="font-semibold">3. Relay Wiring Verification Checklist</p>
+              <ul className={`list-inside list-disc space-y-1 text-[11px] ${isLight ? "text-zinc-700" : "text-zinc-300"}`}>
+                <li><code>COM1–COM3</code> bridged to external battery <code>+</code></li>
+                <li><code>NO1–NO3</code> wired to Kamoer pump <code>+</code> leads</li>
+                <li><code>NC1–NC3</code> &amp; Channel 4 left unused</li>
+                <li>All pump <code>-</code> leads tied directly to external battery <code>-</code> common</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* Update Guide Modal */}
       {updateModalOpen && updateInfo && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">

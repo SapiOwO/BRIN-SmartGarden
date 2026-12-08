@@ -222,26 +222,60 @@ def has_timescaledb_extension() -> bool:
         return False
 
 
-def build_history_query(use_timescaledb: bool) -> str:
-    """Query sensor_telemetry_5m when TimescaleDB is active, else date_trunc() fallback."""
-    if use_timescaledb:
+_BUCKET_MAP: dict[str, tuple[str, str]] = {
+    "raw": ("raw", "second"),
+    "1m": ("1 minute", "minute"),
+    "1 minute": ("1 minute", "minute"),
+    "5m": ("5 minutes", "minute"),
+    "5 minutes": ("5 minutes", "minute"),
+    "1h": ("1 hour", "hour"),
+    "1 hour": ("1 hour", "hour"),
+    "1d": ("1 day", "day"),
+    "1 day": ("1 day", "day"),
+}
+
+
+def build_history_query(use_timescaledb: bool, bucket_interval: str = "5m") -> str:
+    """Query raw rows, time_bucket() when TimescaleDB is active, or date_trunc() fallback."""
+    ts_interval, trunc_unit = _BUCKET_MAP.get(bucket_interval.lower().strip(), ("5 minutes", "minute"))
+    if ts_interval == "raw":
         return """
         SELECT
-            bucket,
+            time AS bucket,
+            device_id,
             air_temp,
             air_hum,
             light_pct,
             water_ph,
             water_tds,
-            water_temp
-        FROM sensor_telemetry_5m
+            water_temp,
+            pump_1,
+            pump_2,
+            pump_3
+        FROM sensor_telemetry
         WHERE device_id = %s
+        ORDER BY time DESC
+        LIMIT %s;
+    """
+    if use_timescaledb:
+        return f"""
+        SELECT
+            time_bucket('{ts_interval}', time) AS bucket,
+            AVG(air_temp) AS air_temp,
+            AVG(air_hum) AS air_hum,
+            AVG(light_pct) AS light_pct,
+            AVG(water_ph) AS water_ph,
+            AVG(water_tds) AS water_tds,
+            AVG(water_temp) AS water_temp
+        FROM sensor_telemetry
+        WHERE device_id = %s
+        GROUP BY bucket
         ORDER BY bucket DESC
         LIMIT %s;
     """
-    return """
+    return f"""
         SELECT
-            date_trunc('hour', time) AS bucket,
+            date_trunc('{trunc_unit}', time) AS bucket,
             AVG(air_temp) AS air_temp,
             AVG(air_hum) AS air_hum,
             AVG(light_pct) AS light_pct,
@@ -258,14 +292,14 @@ def build_history_query(use_timescaledb: bool) -> str:
 
 def fetch_telemetry_history(
     device_id: str = "ESP32-AMCS-01",
-    bucket_interval: str = "5 minutes",
+    bucket_interval: str = "5m",
     limit: int = 100,
 ) -> list[dict[str, Any]]:
-    """Fetch time-bucketed historical averages with automatic date_trunc fallback."""
+    """Fetch raw or time-bucketed historical averages with automatic date_trunc fallback."""
     if psycopg is None:
         return []
     use_ts = has_timescaledb_extension()
-    sql = build_history_query(use_ts)
+    sql = build_history_query(use_ts, bucket_interval=bucket_interval)
     try:
         with psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=2) as conn:
             with conn.cursor() as cur:
