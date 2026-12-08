@@ -60,6 +60,7 @@ Backend, DevOps, and Database maintainers.
 1. Updated `Dockerfile` to `node:22-bookworm-slim` + `python:3.12-slim-bookworm` + PGDG/TimescaleDB apt repos installing `postgresql-18`, `postgresql-18-pgvector`, and `timescaledb-2-postgresql-18`.
 2. Updated `docker-compose.yml` `db` service image to `timescale/timescaledb-ha:pg18`.
 3. Verified `docker build -t brin-smartgarden:pg18-parity .` and container smoke test (`\dx` showing `timescaledb 2.32.2` and `vector 0.8.7`, both hypertables created, Next.js `:3000` `200 OK`, FastAPI `:8000/health` `ok`).
+   - **Local Non-Docker Note:** On Windows PG 18.x, `timescaledb-2.32.1.dll` can hit a minor-build ABI mismatch (`The specified procedure could not be found`), whereas Linux Docker (`timescaledb-2-postgresql-18` `2.32.2`) matches exact PG 18 headers. Local non-Docker users (`python main.py`) automatically use the standard PostgreSQL `date_trunc` / 5-minute bucket fallback in `timescaledb_service.py` with zero setup friction.
 ### 1. What
 Factory-defective white `DHT22 (V102)` module exhibited `+51.2°C` bit-shift spikes (`24°C` → `75°C`) and `DHTesp` timeout errors.
 ### 2. Who
