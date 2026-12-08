@@ -275,7 +275,11 @@ def export_telemetry_csv(
     writer = csv.DictWriter(buf, fieldnames=fieldnames, extrasaction="ignore")
     writer.writeheader()
     for row in rows:
-        writer.writerow(row)
+        cleaned = {
+            k: round(v, 3) if isinstance(v, float) else v
+            for k, v in row.items()
+        }
+        writer.writerow(cleaned)
     buf.seek(0)
     return StreamingResponse(
         iter([buf.getvalue()]),

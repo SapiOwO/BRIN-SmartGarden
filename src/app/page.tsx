@@ -136,6 +136,13 @@ export default function HomePage() {
   const [loggingEnabled, setLoggingEnabled] = useState<boolean>(true);
   const loggingEnabledRef = useRef<boolean>(true);
   useEffect(() => {
+    queueMicrotask(() => {
+      if (localStorage.getItem("amcs_db_logging") === "false") {
+        setLoggingEnabled(false);
+      }
+    });
+  }, []);
+  useEffect(() => {
     loggingEnabledRef.current = loggingEnabled;
   }, [loggingEnabled]);
   const [updateChannel, setUpdateChannel] = useState<"stable" | "dev">("stable");
@@ -713,28 +720,6 @@ export default function HomePage() {
                   : "Connected via WebSocket"}
             </p>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              if (loggingEnabled) {
-                if (!window.confirm("Are you sure you want to pause database logging?")) return;
-                setLoggingEnabled(false);
-              } else {
-                setLoggingEnabled(true);
-              }
-            }}
-            className={`mt-1.5 w-full rounded-none border py-1 text-[10px] font-medium transition ${
-              loggingEnabled
-                ? isLight
-                  ? "border-zinc-900/15 bg-white text-zinc-700 hover:bg-zinc-900/5"
-                  : "border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10"
-                : isLight
-                  ? "border-amber-600/40 bg-amber-500/15 text-amber-800"
-                  : "border-amber-400/40 bg-amber-500/20 text-amber-300"
-            }`}
-          >
-            {loggingEnabled ? "DB Logging: ON (Click to Pause)" : "DB Logging: PAUSED (Click to Resume)"}
-          </button>
         </aside>
       )}
 
@@ -818,6 +803,30 @@ export default function HomePage() {
                   <option value="1h">Every 1 Hour</option>
                   <option value="1d">Every 1 Day</option>
                 </select>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (loggingEnabled) {
+                      if (!window.confirm("Are you sure you want to pause database logging?")) return;
+                      setLoggingEnabled(false);
+                      localStorage.setItem("amcs_db_logging", "false");
+                    } else {
+                      setLoggingEnabled(true);
+                      localStorage.setItem("amcs_db_logging", "true");
+                    }
+                  }}
+                  className={`rounded-none border px-2.5 py-1 text-xs font-medium transition ${
+                    loggingEnabled
+                      ? isLight
+                        ? "border-zinc-900/15 bg-white text-zinc-800 hover:bg-zinc-900/5"
+                        : "border-white/15 bg-white/5 text-zinc-200 hover:bg-white/10"
+                      : isLight
+                        ? "border-amber-600/40 bg-amber-500/15 text-amber-800"
+                        : "border-amber-400/40 bg-amber-500/20 text-amber-300"
+                  }`}
+                >
+                  {loggingEnabled ? "Pause Logging" : "Logging Paused (Resume)"}
+                </button>
                 <a
                   href={`${apiBase}/api/telemetry/export.csv?device_id=ESP32-AMCS-01&bucket=${historyBucket}&limit=500`}
                   className={`flex items-center gap-1.5 rounded-none border px-3 py-1 text-xs font-medium transition ${
