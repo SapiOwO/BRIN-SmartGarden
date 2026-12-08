@@ -110,6 +110,21 @@ export default function HomePage() {
   const [cfgHost, setCfgHost] = useState<string>("192.168.1.100");
   const [cfgDeviceId, setCfgDeviceId] = useState<string>("ESP32-AMCS-01");
   const [cfgCopied, setCfgCopied] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("amcs_net_cfg");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed.cfgSsid) setCfgSsid(parsed.cfgSsid);
+        if (parsed.cfgPass) setCfgPass(parsed.cfgPass);
+        if (parsed.cfgHost) setCfgHost(parsed.cfgHost);
+        if (parsed.cfgDeviceId) setCfgDeviceId(parsed.cfgDeviceId);
+      }
+    } catch {
+      // Ignore invalid localStorage
+    }
+  }, []);
   const [telemetry, setTelemetry] = useState<TelemetryState>(EMPTY_TELEMETRY);
   const [hasSignal, setHasSignal] = useState<boolean>(false);
   const [actionStatus, setActionStatus] = useState<string | null>(null);
@@ -584,31 +599,9 @@ export default function HomePage() {
             </div>
           </div>
 
-          {/* Actuator Controls */}
+          {/* Actuator Status */}
           <div className={`mt-3 border-t pt-2.5 ${isLight ? "border-zinc-900/10" : "border-white/10"}`}>
-            <div className="mb-1.5 flex items-center justify-between text-[11px]">
-              <span className="font-medium">Actuators</span>
-              <div className="flex gap-1">
-                {[1000, 3000, 5000].map((ms) => (
-                  <button
-                    key={ms}
-                    type="button"
-                    onClick={() => setPulseMs(ms)}
-                    className={`rounded-none px-1.5 py-0.5 text-[10px] font-medium ${
-                      pulseMs === ms
-                        ? isLight
-                          ? "bg-emerald-500/20 text-emerald-800"
-                          : "bg-emerald-500/30 text-emerald-300"
-                        : isLight
-                          ? "bg-zinc-900/5 text-zinc-700 hover:bg-zinc-900/10"
-                          : "bg-white/5 text-zinc-300 hover:bg-white/10"
-                    }`}
-                  >
-                    {ms / 1000}s
-                  </button>
-                ))}
-              </div>
-            </div>
+            <div className="mb-1.5 text-[11px] font-medium">Actuators</div>
             <div className="grid grid-cols-3 gap-1.5 text-[11px]">
               {(
                 [
@@ -617,41 +610,22 @@ export default function HomePage() {
                   { id: "pump_3", label: "P3: Nutr", active: telemetry.pump_3 === 1 },
                 ] as const
               ).map((p) => (
-                <button
+                <div
                   key={p.id}
-                  type="button"
-                  onClick={() => dispatchPump(p.id, pulseMs)}
-                  className={`rounded-none py-1 font-medium transition ${
+                  className={`rounded-none border py-1 text-center font-medium ${
                     p.active
                       ? isLight
-                        ? "bg-emerald-500/20 text-emerald-800 ring-1 ring-emerald-600/40"
-                        : "bg-emerald-500/30 text-emerald-300 ring-1 ring-emerald-400/50"
+                        ? "border-emerald-600/40 bg-emerald-500/15 text-emerald-800"
+                        : "border-emerald-400/50 bg-emerald-500/25 text-emerald-300"
                       : isLight
-                        ? "border border-zinc-900/10 bg-zinc-900/5 text-zinc-800 hover:bg-zinc-900/10"
-                        : "bg-white/10 hover:bg-white/15"
+                        ? "border-zinc-900/10 bg-white text-zinc-800"
+                        : "border-white/10 bg-white/5 text-zinc-200"
                   }`}
                 >
                   {p.label}
-                </button>
+                </div>
               ))}
             </div>
-            {actionStatus && (
-              <p className={`mt-1.5 text-center text-[10px] ${isLight ? "text-emerald-700" : "text-emerald-300"}`}>
-                {actionStatus}
-              </p>
-            )}
-            <button
-              type="button"
-              onClick={stopAllPumps}
-              className={`mt-1.5 flex w-full items-center justify-center gap-1 rounded-none py-1 text-[11px] font-semibold transition ${
-                isLight
-                  ? "bg-red-500/15 text-red-700 hover:bg-red-500/25"
-                  : "bg-red-500/20 text-red-300 hover:bg-red-500/30"
-              }`}
-            >
-              <OctagonAlert className="h-3 w-3" />
-              <span>STOP ALL</span>
-            </button>
           </div>
 
           <div className="mt-3 flex gap-1.5">
@@ -747,32 +721,22 @@ export default function HomePage() {
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {(
-                  [
-                    { id: "raw", label: "Seconds (Raw)" },
-                    { id: "1m", label: "1m" },
-                    { id: "5m", label: "5m" },
-                    { id: "1h", label: "1h" },
-                    { id: "1d", label: "1d" },
-                  ] as const
-                ).map((b) => (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={() => setHistoryBucket(b.id)}
-                    className={`rounded-none border px-2.5 py-1 text-xs font-medium transition ${
-                      historyBucket === b.id
-                        ? isLight
-                          ? "border-emerald-600/40 bg-emerald-500/15 text-emerald-800"
-                          : "border-emerald-400/40 bg-emerald-500/20 text-emerald-300"
-                        : isLight
-                          ? "border-zinc-900/10 bg-zinc-900/5 text-zinc-700"
-                          : "border-white/10 bg-white/5 text-zinc-300"
-                    }`}
-                  >
-                    {b.label}
-                  </button>
-                ))}
+                <select
+                  value={historyBucket}
+                  onChange={(e) => setHistoryBucket(e.target.value as "raw" | "1m" | "5m" | "1h" | "1d")}
+                  aria-label="Aggregation Interval"
+                  className={`rounded-none border px-2.5 py-1 text-xs font-medium outline-none ${
+                    isLight
+                      ? "border-zinc-900/15 bg-white text-zinc-900"
+                      : "border-white/15 bg-zinc-900 text-zinc-100"
+                  }`}
+                >
+                  <option value="raw">Seconds (Raw)</option>
+                  <option value="1m">Every 1 Minute</option>
+                  <option value="5m">Every 5 Minutes</option>
+                  <option value="1h">Every 1 Hour</option>
+                  <option value="1d">Every 1 Day</option>
+                </select>
                 <a
                   href={`${apiBase}/api/telemetry/export.csv?device_id=ESP32-AMCS-01&bucket=${historyBucket}&limit=500`}
                   className={`flex items-center gap-1.5 rounded-none border px-3 py-1 text-xs font-medium transition ${
@@ -906,6 +870,9 @@ export default function HomePage() {
                     onClick={async () => {
                       const cmd = JSON.stringify({ cmd: "SET_NET", ssid: cfgSsid, pass: cfgPass, broker: cfgHost });
                       localStorage.setItem("amcs_net_cfg", JSON.stringify({ cfgSsid, cfgPass, cfgHost, cfgDeviceId }));
+                      if (!serialWriterRef.current) {
+                        await connectWebSerial();
+                      }
                       if (serialWriterRef.current) {
                         await serialWriterRef.current.write(new TextEncoder().encode(`${cmd}\n`));
                         setCfgCopied("flushed");
@@ -956,7 +923,9 @@ export default function HomePage() {
                     setCfgCopied("docker");
                     setTimeout(() => setCfgCopied(null), 1500);
                   }}
-                  className="rounded-none border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium"
+                  className={`rounded-none px-2 py-0.5 text-[11px] font-medium transition ${
+                    isLight ? "text-zinc-700 hover:bg-zinc-900/5" : "text-zinc-300 hover:bg-white/10"
+                  }`}
                 >
                   {cfgCopied === "docker" ? "Copied" : "Copy"}
                 </button>
