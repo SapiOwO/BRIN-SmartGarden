@@ -112,18 +112,20 @@ export default function HomePage() {
   const [cfgCopied, setCfgCopied] = useState<string | null>(null);
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem("amcs_net_cfg");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed.cfgSsid) setCfgSsid(parsed.cfgSsid);
-        if (parsed.cfgPass) setCfgPass(parsed.cfgPass);
-        if (parsed.cfgHost) setCfgHost(parsed.cfgHost);
-        if (parsed.cfgDeviceId) setCfgDeviceId(parsed.cfgDeviceId);
+    queueMicrotask(() => {
+      try {
+        const saved = localStorage.getItem("amcs_net_cfg");
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed.cfgSsid) setCfgSsid(parsed.cfgSsid);
+          if (parsed.cfgPass) setCfgPass(parsed.cfgPass);
+          if (parsed.cfgHost) setCfgHost(parsed.cfgHost);
+          if (parsed.cfgDeviceId) setCfgDeviceId(parsed.cfgDeviceId);
+        }
+      } catch {
+        // Ignore invalid localStorage
       }
-    } catch {
-      // Ignore invalid localStorage
-    }
+    });
   }, []);
   const [telemetry, setTelemetry] = useState<TelemetryState>(EMPTY_TELEMETRY);
   const [hasSignal, setHasSignal] = useState<boolean>(false);
