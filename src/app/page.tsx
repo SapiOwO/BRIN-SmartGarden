@@ -131,6 +131,11 @@ export default function HomePage() {
   const [pulseMs, setPulseMs] = useState<number>(3000);
   const [wsConnected, setWsConnected] = useState<boolean>(false);
   const [serialConnected, setSerialConnected] = useState<boolean>(false);
+  const [loggingEnabled, setLoggingEnabled] = useState<boolean>(true);
+  const loggingEnabledRef = useRef<boolean>(true);
+  useEffect(() => {
+    loggingEnabledRef.current = loggingEnabled;
+  }, [loggingEnabled]);
   const [updateChannel, setUpdateChannel] = useState<"stable" | "dev">("stable");
   const [updateInfo, setUpdateInfo] = useState<{
     channel?: "stable" | "dev";
@@ -330,11 +335,13 @@ export default function HomePage() {
               const merged = mergeTelemetry(EMPTY_TELEMETRY, data);
               setTelemetry((prev) => mergeTelemetry(prev, data));
               setHasSignal(true);
-              fetch(`${apiBase}/api/telemetry/ingest`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ device_id: cfgDeviceId || "ESP32-AMCS-01", ...merged }),
-              }).catch(() => {});
+              if (loggingEnabledRef.current) {
+                fetch(`${apiBase}/api/telemetry/ingest`, {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ device_id: cfgDeviceId || "ESP32-AMCS-01", ...merged }),
+                }).catch(() => {});
+              }
             }
           } catch {
             // Ignore partial JSON line
@@ -704,6 +711,28 @@ export default function HomePage() {
                   : "Connected via WebSocket"}
             </p>
           )}
+          <button
+            type="button"
+            onClick={() => {
+              if (loggingEnabled) {
+                if (!window.confirm("Are you sure you want to pause database logging?")) return;
+                setLoggingEnabled(false);
+              } else {
+                setLoggingEnabled(true);
+              }
+            }}
+            className={`mt-1.5 w-full rounded-none border py-1 text-[10px] font-medium transition ${
+              loggingEnabled
+                ? isLight
+                  ? "border-zinc-900/15 bg-white text-zinc-700 hover:bg-zinc-900/5"
+                  : "border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10"
+                : isLight
+                  ? "border-amber-600/40 bg-amber-500/15 text-amber-800"
+                  : "border-amber-400/40 bg-amber-500/20 text-amber-300"
+            }`}
+          >
+            {loggingEnabled ? "DB Logging: ON (Click to Pause)" : "DB Logging: PAUSED (Click to Resume)"}
+          </button>
         </aside>
       )}
 
