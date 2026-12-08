@@ -245,11 +245,26 @@ export default function HomePage() {
     setTimeout(() => setActionStatus(null), 2500);
   };
 
+  const wsRef = useRef<WebSocket | null>(null);
+  const serialPortRef = useRef<{ close: () => Promise<void> } | null>(null);
+  const serialReaderRef = useRef<ReadableStreamDefaultReader<Uint8Array> | null>(null);
+
   const connectWebSocket = () => {
+    if (wsConnected && wsRef.current) {
+      if (!window.confirm("Are you sure you want to disconnect Wi-Fi / WebSocket?")) return;
+      wsRef.current.close();
+      wsRef.current = null;
+      setWsConnected(false);
+      return;
+    }
     const wsUrl = process.env.NEXT_PUBLIC_WS_URL || "ws://localhost:8000/ws/telemetry";
     const ws = new WebSocket(wsUrl);
+    wsRef.current = ws;
     ws.onopen = () => setWsConnected(true);
-    ws.onclose = () => setWsConnected(false);
+    ws.onclose = () => {
+      wsRef.current = null;
+      setWsConnected(false);
+    };
     ws.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
@@ -262,10 +277,26 @@ export default function HomePage() {
   };
 
   const connectWebSerial = async () => {
+    if (serialConnected) {
+      if (!window.confirm("Are you sure you want to disconnect USB Serial?")) return;
+      try {
+        await serialReaderRef.current?.cancel();
+        serialReaderRef.current = null;
+        serialWriterRef.current?.releaseLock();
+        serialWriterRef.current = null;
+        await serialPortRef.current?.close();
+        serialPortRef.current = null;
+      } catch {
+        // Ignore close errors
+      }
+      setSerialConnected(false);
+      return;
+    }
     const nav = navigator as Navigator & {
       serial?: {
         requestPort: () => Promise<{
           open: (opts: { baudRate: number }) => Promise<void>;
+          close: () => Promise<void>;
           readable: ReadableStream<Uint8Array> | null;
           writable: WritableStream<Uint8Array> | null;
         }>;
@@ -275,12 +306,14 @@ export default function HomePage() {
     try {
       const port = await nav.serial.requestPort();
       await port.open({ baudRate: 115200 });
+      serialPortRef.current = port;
       setSerialConnected(true);
       if (port.writable) {
         serialWriterRef.current = port.writable.getWriter();
       }
       const reader = port.readable?.getReader();
       if (!reader) return;
+      serialReaderRef.current = reader;
       const decoder = new TextDecoder();
       let buffer = "";
       while (true) {
