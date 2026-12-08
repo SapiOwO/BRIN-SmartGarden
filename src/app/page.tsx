@@ -343,10 +343,8 @@ export default function HomePage() {
       {hudVisible && (
         <nav
           aria-label="Workspace Views"
-          className={`fixed top-0 left-0 z-30 flex h-full w-[52px] flex-col items-center gap-2 border-r py-3 backdrop-blur-md ${
-            isLight
-              ? "border-zinc-900/10 bg-white/80 text-zinc-700"
-              : "border-white/10 bg-zinc-950/80 text-zinc-300"
+          className={`fixed top-0 left-0 z-30 flex h-full w-[52px] flex-col items-center gap-2 bg-transparent py-3 ${
+            isLight ? "text-zinc-700" : "text-zinc-300"
           }`}
         >
           {(
@@ -529,7 +527,7 @@ export default function HomePage() {
       {/* Collapsible Telemetry & Actuator HUD (top-left) */}
       {hudVisible && telemetryOpen && (
         <aside
-          className={`absolute top-4 left-4 z-20 w-72 rounded-none border p-3.5 text-xs shadow-2xl backdrop-blur-md ${
+          className={`absolute top-4 left-16 z-20 w-72 rounded-none border p-3.5 text-xs shadow-2xl backdrop-blur-md ${
             isLight
               ? "border-black/10 bg-white/80 text-zinc-800"
               : "border-white/10 bg-zinc-950/75 text-zinc-200"
