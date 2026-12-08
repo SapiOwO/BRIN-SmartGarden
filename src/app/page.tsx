@@ -94,7 +94,7 @@ function computeHealthScore(t: TelemetryState): number {
 
 export default function HomePage() {
   const [modelUrl, setModelUrl] = useState<string | null>(null);
-  const [theme, setTheme] = useState<BackgroundTheme>("dark");
+  const [theme, setTheme] = useState<BackgroundTheme>("light");
   const [autoRotate, setAutoRotate] = useState<boolean>(false);
   const [hudVisible, setHudVisible] = useState<boolean>(true);
   const [telemetryOpen, setTelemetryOpen] = useState<boolean>(false);
