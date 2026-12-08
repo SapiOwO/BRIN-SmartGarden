@@ -98,4 +98,7 @@ All traffic is newline-delimited RFC 8259 JSON at `115200 bps`. The same frames 
 | `relays[0..3]` | `pump_1..pump_4` | `0/1` |
 
 Channels map `1 → pump_1 (pH+)`, `2 → pump_2 (pH-)`, `3 → pump_3 (Nutrient)`, `4 → pump_4 (auxiliary, not shown on the TFT)`. Local keypad actions (`C:Pmp` keys `1`–`3`, `0` = stop) and remote commands share one relay engine with `millis()` auto-shutoff, so the TFT and the Web HUD always reflect the same `pumpState[]`.
+
+## 6. Web 3D Views & On-the-Fly Provisioning
+- **52px Minimalist Sidebar (`src/app/page.tsx`):** Switches between **3D Digital Twin** (live Web Serial / WebSocket HUD + `DB Logging: ON/PAUSED`), **Historical Telemetry & Logs** (`raw`/`1m`/`5m`/`1h`/`1d` + `GET /api/telemetry/export.csv`), and **Hardware & Server Setup** (`SET_NET` USB Serial provisioning into ESP32 NVS `"net"` namespace).
 | VRAM leak on `.glb` swap | `LoadedGltfModel` revokes `ObjectURL`s and calls `.dispose()` on geometries, materials, and textures |
