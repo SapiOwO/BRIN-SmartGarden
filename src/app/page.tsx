@@ -343,7 +343,7 @@ export default function HomePage() {
       {hudVisible && (
         <nav
           aria-label="Workspace Views"
-          className={`fixed top-0 left-0 z-30 flex h-full w-[52px] flex-col items-center gap-2 bg-transparent py-3 ${
+          className={`fixed top-0 left-0 z-30 flex w-[52px] flex-col items-center gap-2 bg-transparent py-3 ${
             isLight ? "text-zinc-700" : "text-zinc-300"
           }`}
         >
@@ -677,7 +677,7 @@ export default function HomePage() {
       )}
 
       {/* Left-edge vertical line slider (Zoom In / Out) + minimal icon-only reset */}
-      {hudVisible && (
+      {hudVisible && activeView === "twin" && (
         <div className="absolute top-1/2 left-4 z-20 flex -translate-y-1/2 flex-col items-center gap-3">
           <div
             className="group relative flex h-44 w-6 items-center justify-center"
@@ -727,7 +727,7 @@ export default function HomePage() {
       {/* View 2: Historical Telemetry & Logs */}
       {activeView === "history" && (
         <section
-          className={`fixed inset-y-0 right-0 left-[52px] z-25 overflow-y-auto p-6 backdrop-blur-md ${
+          className={`fixed inset-0 z-25 overflow-y-auto p-6 pl-16 backdrop-blur-md ${
             isLight ? "bg-white/90 text-zinc-900" : "bg-zinc-950/90 text-zinc-100"
           }`}
         >
@@ -831,7 +831,7 @@ export default function HomePage() {
       {/* View 3: Hardware & Server Setup */}
       {activeView === "setup" && (
         <section
-          className={`fixed inset-y-0 right-0 left-[52px] z-25 overflow-y-auto p-6 backdrop-blur-md ${
+          className={`fixed inset-0 z-25 overflow-y-auto p-6 pl-16 backdrop-blur-md ${
             isLight ? "bg-white/90 text-zinc-900" : "bg-zinc-950/90 text-zinc-100"
           }`}
         >
