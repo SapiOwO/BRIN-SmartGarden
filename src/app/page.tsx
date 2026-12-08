@@ -563,23 +563,23 @@ export default function HomePage() {
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-1.5 text-[11px] tabular-nums">
-            <div className={`rounded-none border px-2 py-1 ${isLight ? "border-zinc-900/10 bg-zinc-900/5" : "border-white/10 bg-white/5"}`}>
+          <div className="grid grid-cols-2 gap-1.5 text-xs tabular-nums">
+            <div className={`rounded-none border px-2.5 py-1.5 ${isLight ? "border-zinc-900/10 bg-white text-zinc-900" : "border-white/10 bg-white/5"}`}>
               Air: {telemetry.air_temp !== null ? `${telemetry.air_temp}°C` : "--"}
             </div>
-            <div className={`rounded-none border px-2 py-1 ${isLight ? "border-zinc-900/10 bg-zinc-900/5" : "border-white/10 bg-white/5"}`}>
+            <div className={`rounded-none border px-2.5 py-1.5 ${isLight ? "border-zinc-900/10 bg-white text-zinc-900" : "border-white/10 bg-white/5"}`}>
               RH: {telemetry.air_hum !== null ? `${telemetry.air_hum}%` : "--"}
             </div>
-            <div className={`rounded-none border px-2 py-1 ${isLight ? "border-zinc-900/10 bg-zinc-900/5" : "border-white/10 bg-white/5"}`}>
+            <div className={`rounded-none border px-2.5 py-1.5 ${isLight ? "border-zinc-900/10 bg-white text-zinc-900" : "border-white/10 bg-white/5"}`}>
               Light: {telemetry.light_pct !== null ? `${telemetry.light_pct}%` : "--"}
             </div>
-            <div className={`rounded-none border px-2 py-1 ${isLight ? "border-zinc-900/10 bg-zinc-900/5" : "border-white/10 bg-white/5"}`}>
+            <div className={`rounded-none border px-2.5 py-1.5 ${isLight ? "border-zinc-900/10 bg-white text-zinc-900" : "border-white/10 bg-white/5"}`}>
               H2O: {telemetry.water_temp !== null ? `${telemetry.water_temp}°C` : "--"}
             </div>
-            <div className={`rounded-none border px-2 py-1 ${isLight ? "border-zinc-900/10 bg-zinc-900/5" : "border-white/10 bg-white/5"}`}>
+            <div className={`rounded-none border px-2.5 py-1.5 ${isLight ? "border-zinc-900/10 bg-white text-zinc-900" : "border-white/10 bg-white/5"}`}>
               pH: {telemetry.water_ph !== null ? telemetry.water_ph.toFixed(2) : "--"}
             </div>
-            <div className={`rounded-none border px-2 py-1 ${isLight ? "border-zinc-900/10 bg-zinc-900/5" : "border-white/10 bg-white/5"}`}>
+            <div className={`rounded-none border px-2.5 py-1.5 ${isLight ? "border-zinc-900/10 bg-white text-zinc-900" : "border-white/10 bg-white/5"}`}>
               TDS: {telemetry.water_tds !== null ? `${telemetry.water_tds} ppm` : "--"}
             </div>
           </div>
@@ -918,7 +918,7 @@ export default function HomePage() {
                     className="rounded-none border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium"
                   >
                     {cfgCopied === "flushed"
-                      ? "Sent to ESP32!"
+                      ? "Sent to ESP32 NVS!"
                       : cfgCopied === "no_serial"
                         ? "Connect Serial First"
                         : "Send to ESP32 (USB)"}
@@ -932,7 +932,9 @@ export default function HomePage() {
                       setCfgCopied("net");
                       setTimeout(() => setCfgCopied(null), 1500);
                     }}
-                    className="rounded-none border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium"
+                    className={`rounded-none px-2 py-0.5 text-[11px] font-medium transition ${
+                      isLight ? "text-zinc-700 hover:bg-zinc-900/5" : "text-zinc-300 hover:bg-white/10"
+                    }`}
                   >
                     {cfgCopied === "net" ? "Copied" : "Copy"}
                   </button>
