@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import time
+from datetime import datetime, timezone
 from typing import Any
 from pydantic import BaseModel, Field
 
@@ -39,6 +40,7 @@ class TelemetryPayload(BaseModel):
     pump_3: int = 0
     pump_4: int = 0
     mode: str = "usb_bench"
+    ts: str | None = None
 
 
 class PumpCommand(BaseModel):
@@ -141,6 +143,7 @@ def normalize_firmware_telemetry(raw: dict[str, Any], device_id: str = "ESP32-AM
         pump_3=int(relays[2]),
         pump_4=int(relays[3]),
         mode="usb_serial",
+        ts=raw.get("ts"),
     )
 
 
@@ -161,11 +164,45 @@ def compute_nernst_ph(
     return round(max(0.0, min(14.0, ph)), 2)
 
 
+def _parse_recorded_at(ts: str | None) -> datetime | None:
+    """Parse firmware ISO-8601 timestamp, ignoring unset 1970 RTC epoch."""
+    if not ts or ts.startswith("1970-01-01"):
+        return None
+    try:
+        dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt
+    except ValueError:
+        return None
+
+
 def insert_telemetry(payload: TelemetryPayload) -> bool:
-    """Insert a validated telemetry reading into the TimescaleDB hypertable."""
+    """Insert a validated telemetry reading into the TimescaleDB hypertable (idempotent on ts)."""
     if psycopg is None:
         return False
-    sql = """
+    recorded_at = _parse_recorded_at(payload.ts)
+    params = payload.model_dump()
+    params["recorded_at"] = recorded_at
+    check_sql = """
+        SELECT 1 FROM sensor_telemetry
+        WHERE device_id = %(device_id)s AND time = %(recorded_at)s
+        LIMIT 1;
+    """
+    sql_with_ts = """
+        INSERT INTO sensor_telemetry (
+            time, device_id, preset, air_temp, air_hum, light_pct,
+            water_ph, water_tds, turbidity, water_temp,
+            raw_ph_mv, raw_tds_v, raw_turb_v, rssi,
+            pump_1, pump_2, pump_3, pump_4, mode
+        ) VALUES (
+            %(recorded_at)s, %(device_id)s, %(preset)s, %(air_temp)s, %(air_hum)s, %(light_pct)s,
+            %(water_ph)s, %(water_tds)s, %(turbidity)s, %(water_temp)s,
+            %(raw_ph_mv)s, %(raw_tds_v)s, %(raw_turb_v)s, %(rssi)s,
+            %(pump_1)s, %(pump_2)s, %(pump_3)s, %(pump_4)s, %(mode)s
+        );
+    """
+    sql_now = """
         INSERT INTO sensor_telemetry (
             device_id, preset, air_temp, air_hum, light_pct,
             water_ph, water_tds, turbidity, water_temp,
@@ -181,7 +218,13 @@ def insert_telemetry(payload: TelemetryPayload) -> bool:
     try:
         with psycopg.connect(DATABASE_URL, connect_timeout=2) as conn:
             with conn.cursor() as cur:
-                cur.execute(sql, payload.model_dump())
+                if recorded_at is not None:
+                    cur.execute(check_sql, params)
+                    if cur.fetchone() is not None:
+                        return True
+                    cur.execute(sql_with_ts, params)
+                else:
+                    cur.execute(sql_now, params)
             conn.commit()
         return True
     except Exception as exc:
@@ -224,14 +267,17 @@ def has_timescaledb_extension() -> bool:
 
 _BUCKET_MAP: dict[str, tuple[str, str]] = {
     "raw": ("raw", "second"),
-    "1m": ("1 minute", "minute"),
-    "1 minute": ("1 minute", "minute"),
     "5m": ("5 minutes", "minute"),
     "5 minutes": ("5 minutes", "minute"),
+    "10m": ("10 minutes", "minute"),
+    "15m": ("15 minutes", "minute"),
+    "30m": ("30 minutes", "minute"),
     "1h": ("1 hour", "hour"),
     "1 hour": ("1 hour", "hour"),
     "1d": ("1 day", "day"),
     "1 day": ("1 day", "day"),
+    "1w": ("7 days", "week"),
+    "1mo": ("30 days", "month"),
 }
 
 
@@ -273,11 +319,13 @@ def build_history_query(use_timescaledb: bool, bucket_interval: str = "5m") -> s
         ORDER BY bucket DESC
         LIMIT %s;
     """
-    bucket_expr = (
-        "date_trunc('hour', time) + INTERVAL '5 minutes' * FLOOR(EXTRACT(MINUTE FROM time) / 5)"
-        if ts_interval == "5 minutes"
-        else f"date_trunc('{trunc_unit}', time)"
-    )
+    if ts_interval in {"5 minutes", "10 minutes", "15 minutes", "30 minutes"}:
+        mins = int(ts_interval.split()[0])
+        bucket_expr = (
+            f"date_trunc('hour', time) + INTERVAL '{mins} minutes' * FLOOR(EXTRACT(MINUTE FROM time) / {mins})"
+        )
+    else:
+        bucket_expr = f"date_trunc('{trunc_unit}', time)"
     return f"""
         SELECT
             {bucket_expr} AS bucket,

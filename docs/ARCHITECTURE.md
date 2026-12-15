@@ -73,9 +73,9 @@ flowchart LR
 
 All traffic is newline-delimited RFC 8259 JSON at `115200 bps`. The same frames are used by the browser (Web Serial API), the FastAPI `serial_bridge`, and the MQTT topics (`brin/water/{device_id}/up/telemetry`, `.../down/cmd`).
 
-**Telemetry (ESP32 → host, every 1500 ms):**
+**Telemetry (ESP32 → host, every 1500 ms; buffered to microSD `/queue.jsonl` every 60 s when `SD_CS=13` is mounted):**
 ```json
-{"device_id":"ESP32-AMCS-01","ts":"2026-12-03T15:30:00","temp":25.0,"hum":37.0,"light":71.0,"water_temp":22.6,"ph":6.86,"tds":120.0,"raw_ph_v":1.500,"raw_tds_v":0.150,"relays":[0,0,0,0]}
+{"device_id":"ESP32-AMCS-01","ts":"2026-12-03T15:30:00","temp":25.0,"hum":37.0,"light":71.0,"water_temp":22.6,"ph":6.86,"tds":120.0,"raw_ph_v":1.500,"raw_tds_v":0.150,"relays":[0,0,0,0],"modules":{"ads":1,"rtc":1,"sd":1,"dht":1,"h2o":1}}
 ```
 
 **Commands (host → ESP32):**
@@ -83,9 +83,11 @@ All traffic is newline-delimited RFC 8259 JSON at `115200 bps`. The same frames 
 {"cmd":"PUMP","channel":1,"duration_ms":3000}
 {"cmd":"PUMP","channel":2,"duration_ms":0}
 {"cmd":"STOP_ALL"}
+{"cmd":"DUMP_SD"}
+{"cmd":"SET_NET","ssid":"...","pass":"...","broker":"...","device_id":"ESP32-AMCS-01"}
 ```
 
-**Acknowledgements (ESP32 → host):** `{"ack":"PUMP","channel":1,"state":1}` and `{"ack":"STOP_ALL","relays":[0,0,0,0]}`.
+**Acknowledgements (ESP32 → host):** `{"ack":"PUMP","channel":1,"state":1}`, `{"ack":"STOP_ALL","relays":[0,0,0,0]}`, and `{"ack":"DUMP_SD","status":"ok","count":12}` (or `"status":"no_sd"`).
 
 | Firmware key | Database column (`sensor_telemetry`) | Transformation |
 |---|---|---|
@@ -100,5 +102,5 @@ All traffic is newline-delimited RFC 8259 JSON at `115200 bps`. The same frames 
 Channels map `1 → pump_1 (pH+)`, `2 → pump_2 (pH-)`, `3 → pump_3 (Nutrient)`, `4 → pump_4 (auxiliary, not shown on the TFT)`. Local keypad actions (`C:Pmp` keys `1`–`3`, `0` = stop) and remote commands share one relay engine with `millis()` auto-shutoff, so the TFT and the Web HUD always reflect the same `pumpState[]`.
 
 ## 6. Web 3D Views & On-the-Fly Provisioning
-- **52px Minimalist Sidebar (`src/app/page.tsx`):** Switches between **3D Digital Twin** (live Web Serial / WebSocket HUD + `DB Logging: ON/PAUSED`), **Historical Telemetry & Logs** (`raw`/`1m`/`5m`/`1h`/`1d` + `GET /api/telemetry/export.csv`), and **Hardware & Server Setup** (`SET_NET` USB Serial provisioning into ESP32 NVS `"net"` namespace).
+- **Cozy Minimalist HUD (`src/app/page.tsx`, `src/app/layout.tsx`):** `MuseoModerno` + `Ubuntu_Mono` typography (`next/font/google`), pure translucent black floating pills (`bg-black/65 backdrop-blur-md border-white/15`), `EN`/`ID` localization, `64×64px` circular left rail (`left-14`, `28px` gap) with `>>` hover descriptions, `bottom-16 left-14` clock (1 s `:` blink, always visible during 10 s click-only HUD auto-hide), bottom-center `Serial` / `Wi-Fi / WS` dock, 60 s DB ingest throttle with `5m/10m/15m/30m/1h/1d/1w/1mo` history/CSV intervals, and `0 FPS` idle `frameloop="demand"` in `SceneViewer.tsx`.
 | VRAM leak on `.glb` swap | `LoadedGltfModel` revokes `ObjectURL`s and calls `.dispose()` on geometries, materials, and textures |

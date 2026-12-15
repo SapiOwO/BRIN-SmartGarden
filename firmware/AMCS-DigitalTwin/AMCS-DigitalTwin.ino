@@ -12,6 +12,7 @@
 
 #include <Wire.h>
 #include <SPI.h>
+#include <SD.h>
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include <RTClib.h>
@@ -44,6 +45,8 @@ const char* TOPIC_STATUS  = "brin/water/ESP32-AMCS-01/status";
 #define TFT_CS       15
 #define TFT_RST      16
 #define TFT_DC       17   // Connected to A0 on 1.8" ST7735S TFT module
+#define SD_CS        13   // Shared VSPI (SCK=18, MISO=19, MOSI=23)
+#define SD_MISO      19
 #define DHTPIN        5
 #define DHTTYPE       DHT11
 #define ONEWIRE_PIN   4   // 4.0 kOhm external pull-up to 3.3V
@@ -70,9 +73,14 @@ OneWire oneWire(ONEWIRE_PIN);
 DallasTemperature waterSensor(&oneWire);
 I2CKeyPad *keyPad = nullptr;
 Preferences prefs;
-String netSsid   = WIFI_SSID;
-String netPass   = WIFI_PASSWORD;
-String netBroker = MQTT_BROKER;
+String netSsid     = WIFI_SSID;
+String netPass     = WIFI_PASSWORD;
+String netBroker   = MQTT_BROKER;
+String netDeviceId = DEVICE_ID;
+String topicTelem  = TOPIC_TELEM;
+String topicCmd    = TOPIC_CMD;
+String topicStatus = TOPIC_STATUS;
+bool wifiProvisioned = WIFI_ENABLED;
 
 WiFiClient espClient;
 PubSubClient mqtt(espClient);
@@ -81,13 +89,16 @@ char keys[19] = "D#0*C987B654A321NF";
 
 unsigned long lastTick = 0;
 unsigned long lastNetRetry = 0;
+unsigned long lastSdLog = 0;
 const unsigned long SENSOR_INTERVAL = 1500;
 const unsigned long NET_RETRY_INTERVAL = 5000;
+const unsigned long SD_LOG_INTERVAL = 60000UL;
 
 char activePage = 'A';
 char lastKey = 'N', lastRawDetected = '-';
 uint8_t detectedKeypadAddr = 0x00;
 bool adsReady = false, keypadReady = false, rtcReady = false;
+bool sdReady = false, dhtReady = false, h2oReady = false;
 uint8_t i2cFailCount = 0;
 
 uint8_t rotationMode = 1;
@@ -104,6 +115,15 @@ void buildPageLayout();
 void updatePageValues();
 void drawBottomNav();
 void readSensors();
+
+void updateMqttTopics() {
+  netDeviceId.trim();
+  netDeviceId.replace(" ", "-");
+  if (netDeviceId.length() == 0) netDeviceId = DEVICE_ID;
+  topicTelem  = "brin/water/" + netDeviceId + "/up/telemetry";
+  topicCmd    = "brin/water/" + netDeviceId + "/down/cmd";
+  topicStatus = "brin/water/" + netDeviceId + "/status";
+}
 
 // ---------- I2C Bus Lockup Recovery ----------
 void recoverI2CBus() {
@@ -199,6 +219,32 @@ void handleCommand(String line) {
     return;
   }
 
+  if (line.indexOf("DUMP_SD") >= 0) {
+    if (!sdReady) {
+      Serial.println("{\"ack\":\"DUMP_SD\",\"status\":\"no_sd\",\"count\":0}");
+      return;
+    }
+    unsigned long count = 0;
+    if (SD.exists("/queue.jsonl")) {
+      File f = SD.open("/queue.jsonl", FILE_READ);
+      if (f) {
+        while (f.available()) {
+          esp_task_wdt_reset();
+          String rec = f.readStringUntil('\n');
+          rec.trim();
+          if (rec.length() > 0) {
+            Serial.println(rec);
+            count++;
+          }
+        }
+        f.close();
+      }
+      SD.remove("/queue.jsonl");
+    }
+    Serial.printf("{\"ack\":\"DUMP_SD\",\"status\":\"ok\",\"count\":%lu}\n", count);
+    return;
+  }
+
   if (line.indexOf("SET_NET") >= 0) {
     auto extractStr = [&](const char *key, const String &fallback) -> String {
       int idx = line.indexOf(key);
@@ -211,21 +257,28 @@ void handleCommand(String line) {
       if (q2 <= q1) return fallback;
       return line.substring(q1 + 1, q2);
     };
-    netSsid   = extractStr("\"ssid\"", netSsid);
-    netPass   = extractStr("\"pass\"", netPass);
-    netBroker = extractStr("\"broker\"", netBroker);
+    netSsid     = extractStr("\"ssid\"", netSsid);
+    netPass     = extractStr("\"pass\"", netPass);
+    netBroker   = extractStr("\"broker\"", netBroker);
+    netDeviceId = extractStr("\"device_id\"", netDeviceId);
+    updateMqttTopics();
     prefs.begin("net", false);
     prefs.putString("ssid", netSsid);
     prefs.putString("pass", netPass);
     prefs.putString("broker", netBroker);
+    prefs.putString("dev_id", netDeviceId);
     prefs.end();
-    if (WIFI_ENABLED) {
+    wifiProvisioned = (netSsid.length() > 0 && netSsid != "YOUR_WIFI_SSID");
+    if (wifiProvisioned) {
+      WiFi.mode(WIFI_STA);
       WiFi.disconnect();
       WiFi.begin(netSsid.c_str(), netPass.c_str());
       mqtt.setServer(netBroker.c_str(), MQTT_PORT);
+      mqtt.setCallback(mqttCallback);
     }
-    Serial.printf("{\"ack\":\"SET_NET\",\"ssid\":\"%s\",\"broker\":\"%s\"}\n",
-                  netSsid.c_str(), netBroker.c_str());
+    Serial.printf("{\"ack\":\"SET_NET\",\"ssid\":\"%s\",\"broker\":\"%s\",\"device_id\":\"%s\"}\n",
+                  netSsid.c_str(), netBroker.c_str(), netDeviceId.c_str());
+    if (activePage == 'D') fullRedraw();
     return;
   }
 
@@ -286,7 +339,7 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
 }
 
 void maintainNetwork() {
-  if (!WIFI_ENABLED) return;
+  if (!WIFI_ENABLED && !wifiProvisioned) return;
   unsigned long now = millis();
   if (WiFi.status() != WL_CONNECTED) {
     if (now - lastNetRetry >= NET_RETRY_INTERVAL) {
@@ -313,7 +366,7 @@ void maintainNetwork() {
 
 String buildTelemetryJson() {
   String s = "{\"device_id\":\"";
-  s += DEVICE_ID;
+  s += netDeviceId;
   s += "\",\"ts\":\"";
   if (rtcReady) {
     DateTime now = rtc.now();
@@ -342,15 +395,35 @@ String buildTelemetryJson() {
   s += String(voltTDS, 3);
   s += ",\"relays\":[";
   s += String(pumpState[0] ? 1 : 0) + "," + String(pumpState[1] ? 1 : 0) + "," +
-       String(pumpState[2] ? 1 : 0) + "," + String(pumpState[3] ? 1 : 0) + "]}";
+       String(pumpState[2] ? 1 : 0) + "," + String(pumpState[3] ? 1 : 0) + "]";
+  s += ",\"modules\":{\"ads\":";
+  s += adsReady ? "1" : "0";
+  s += ",\"rtc\":";
+  s += rtcReady ? "1" : "0";
+  s += ",\"sd\":";
+  s += sdReady ? "1" : "0";
+  s += ",\"dht\":";
+  s += dhtReady ? "1" : "0";
+  s += ",\"h2o\":";
+  s += h2oReady ? "1" : "0";
+  s += "}}";
   return s;
 }
 
 void emitTelemetry() {
   String json = buildTelemetryJson();
   Serial.println(json);
-  if (MQTT_ENABLED && mqtt.connected()) {
-    mqtt.publish(TOPIC_TELEM, json.c_str());
+  if ((MQTT_ENABLED || wifiProvisioned) && mqtt.connected()) {
+    mqtt.publish(topicTelem.c_str(), json.c_str());
+  }
+  if (sdReady && (millis() - lastSdLog >= SD_LOG_INTERVAL)) {
+    lastSdLog = millis();
+    File f = SD.open("/queue.jsonl", FILE_APPEND);
+    if (f) {
+      f.println(json);
+      f.flush();
+      f.close();
+    }
   }
 }
 
@@ -404,6 +477,10 @@ void setup() {
   tft.initR(INITR_BLACKTAB);
   applyRotation();
 
+  pinMode(TFT_CS, OUTPUT);
+  digitalWrite(TFT_CS, HIGH); // Release VSPI bus before probing SD_CS
+  sdReady = SD.begin(SD_CS);
+
   if (ads.begin(ADS_ADDR)) {
     ads.setGain(GAIN_ONE);
     adsReady = true;
@@ -421,12 +498,15 @@ void setup() {
   }
 
   prefs.begin("net", true);
-  netSsid   = prefs.getString("ssid", WIFI_SSID);
-  netPass   = prefs.getString("pass", WIFI_PASSWORD);
-  netBroker = prefs.getString("broker", MQTT_BROKER);
+  netSsid     = prefs.getString("ssid", WIFI_SSID);
+  netPass     = prefs.getString("pass", WIFI_PASSWORD);
+  netBroker   = prefs.getString("broker", MQTT_BROKER);
+  netDeviceId = prefs.getString("dev_id", DEVICE_ID);
   prefs.end();
+  updateMqttTopics();
+  wifiProvisioned = WIFI_ENABLED || (netSsid.length() > 0 && netSsid != "YOUR_WIFI_SSID");
 
-  if (WIFI_ENABLED) {
+  if (wifiProvisioned) {
     WiFi.mode(WIFI_STA);
     WiFi.begin(netSsid.c_str(), netPass.c_str());
     mqtt.setServer(netBroker.c_str(), MQTT_PORT);
@@ -512,12 +592,16 @@ void readSensors() {
   if (!isnan(t) && !isnan(h)) {
     tempC = t;
     hum = h;
+    dhtReady = true;
+  } else {
+    dhtReady = false;
   }
 
   // Async 1-Wire: SENSOR_INTERVAL (1500 ms) >= 800 ms conversion time
   float wt = waterSensor.getTempCByIndex(0);
   waterSensor.requestTemperatures();
   waterTemp = (wt > -100.0f) ? wt : NAN;
+  h2oReady = !isnan(waterTemp);
   float tComp = isnan(waterTemp) ? 25.0f : waterTemp;
 
   ldrRaw = analogRead(LDR_PIN);
@@ -593,10 +677,10 @@ void buildPageLayout() {
     tft.setCursor(8, 92); tft.print("(12V/24V Isolated)");
   } else if (activePage == 'D') {
     tft.setTextColor(ST77XX_CYAN, ST77XX_BLACK);
-    tft.setCursor(8, 28); tft.printf("Dev : %s", DEVICE_ID);
-    tft.setCursor(8, 40); tft.printf("WiFi: %s", netSsid.c_str());
-    tft.setCursor(8, 52); tft.printf("ADS : %s  Key: %s", adsReady ? "OK" : "NO", keypadReady ? "OK" : "NO");
-    tft.setCursor(8, 64); tft.printf("Scr : %dx%d %s", W, H, ROT_NAMES[rotationMode]);
+    tft.setCursor(8, 28); tft.printf("Dev : %s", netDeviceId.c_str());
+    tft.setCursor(8, 40); tft.printf("WiFi: %s", WiFi.status() == WL_CONNECTED ? netSsid.c_str() : "-");
+    tft.setCursor(8, 52); tft.printf("ADS:%s RTC:%s SD:%s", adsReady ? "OK" : "-", rtcReady ? "OK" : "-", sdReady ? "OK" : "-");
+    tft.setCursor(8, 64); tft.printf("DHT:%s H2O:%s Key:%s", dhtReady ? "OK" : "-", h2oReady ? "OK" : "-", keypadReady ? "OK" : "-");
   }
 }
 
@@ -623,6 +707,10 @@ void updatePageValues() {
     tft.setCursor(8, y1 + 13); tft.printf("%-4.0f ppm", tdsVal);
     tft.setTextColor(ST77XX_ORANGE, ST77XX_BLACK); tft.setTextSize(1);
     tft.setCursor(8, y1 + 31); tft.printf("Raw: %5.2f V (A1) ", voltTDS);
+    tft.setTextColor(ST77XX_CYAN, ST77XX_BLACK);
+    tft.setCursor(8, navTop - 11);
+    if (isnan(waterTemp)) tft.print("WaterT: -        ");
+    else tft.printf("WaterT: %.1f C   ", waterTemp);
 
   } else if (activePage == 'C') {
     tft.setTextSize(1);
@@ -640,11 +728,7 @@ void updatePageValues() {
 
   } else if (activePage == 'D') {
     tft.setTextColor(ST77XX_CYAN, ST77XX_BLACK); tft.setTextSize(1);
-    tft.setCursor(8, 76);  tft.printf("LastKey: %c   ", lastRawDetected);
-    tft.setCursor(8, 88);  tft.printf("Uptime : %lu s    ", millis() / 1000);
-    tft.setCursor(8, 100);
-    if (isnan(waterTemp)) tft.print("WaterT : n/a     ");
-    else tft.printf("WaterT : %.1f C  ", waterTemp);
+    tft.setCursor(8, 76); tft.printf("Up  : %lu s     ", millis() / 1000);
   }
 }
 

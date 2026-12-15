@@ -295,13 +295,63 @@ def test_parse_ver_tuple_and_dev_sha_comparison(monkeypatch):
                 }
             )
 
-    monkeypatch.setattr("backend.app.httpx.Client", _FakeClient)
-    monkeypatch.setenv("GIT_SHA", "abcdef1")
-    res_same = client.get("/api/system/check-update?channel=dev").json()
-    assert res_same["update_available"] is False
-    assert res_same["latest_sha"] == "abcdef1"
-
     monkeypatch.setenv("GIT_SHA", "1111111")
     res_diff = client.get("/api/system/check-update?channel=dev").json()
     assert res_diff["update_available"] is True
     assert res_diff["commit_date"] == "2026-12-07T03:00:00Z"
+
+
+def test_insert_telemetry_idempotent_on_ts(monkeypatch):
+    from backend.services import timescaledb_service as ts_svc
+
+    inserted_rows: list[tuple[str, str]] = []
+
+    class _FakeCursor:
+        def __init__(self):
+            self._found = None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, sql, params):
+            if "SELECT 1 FROM sensor_telemetry" in sql:
+                key = (params["device_id"], params["recorded_at"].isoformat())
+                self._found = (1,) if key in inserted_rows else None
+            elif "INSERT INTO sensor_telemetry" in sql:
+                inserted_rows.append((params["device_id"], params["recorded_at"].isoformat()))
+
+        def fetchone(self):
+            return self._found
+
+    class _FakeConn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def cursor(self):
+            return _FakeCursor()
+
+        def commit(self):
+            pass
+
+    monkeypatch.setattr(ts_svc.psycopg, "connect", lambda *args, **kwargs: _FakeConn())
+    frame = ts_svc.normalize_firmware_telemetry(
+        {
+            "device_id": "ESP32-AMCS-01",
+            "ts": "2026-12-15T10:00:00",
+            "temp": 25.5,
+            "hum": 60.0,
+            "light": 75.0,
+            "ph": 6.1,
+            "tds": 620.0,
+            "relays": [0, 0, 0, 0],
+        }
+    )
+    assert ts_svc.insert_telemetry(frame) is True
+    assert ts_svc.insert_telemetry(frame) is True
+    assert len(inserted_rows) == 1

@@ -3,7 +3,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
-  ArrowUpCircle,
   Box,
   Check,
   Copy,
@@ -11,20 +10,87 @@ import {
   Download,
   Eye,
   EyeOff,
-  Moon,
-  OctagonAlert,
+  Mail,
   RefreshCw,
-  RotateCcw,
-  Sun,
-  Upload,
   Usb,
   Wifi,
   Wrench,
   X,
 } from "lucide-react";
-import SceneViewer, { type BackgroundTheme } from "@/components/SceneViewer";
+import SceneViewer from "@/components/SceneViewer";
 
 const DEFAULT_ZOOM = 0.32;
+
+const COPY = {
+  en: {
+    live: "LIVE",
+    awaiting: "AWAITING",
+    health: "Health",
+    twin: "Twin",
+    history: "History",
+    setup: "Setup",
+    actuators: "Actuators",
+    serial: "Serial",
+    serialOn: "Serial (On)",
+    ws: "Wi-Fi / WS",
+    wsOn: "Wi-Fi / WS (On)",
+    historyTitle: "Historical Telemetry & Logs",
+    historySub: "Stored PostgreSQL / TimescaleDB records",
+    pauseLog: "Pause Logging",
+    resumeLog: "Logging Paused (Resume)",
+    exportCsv: "Export CSV",
+    setupTitle: "Hardware & Server Setup",
+    setupSub: "Configure ESP32 Wi-Fi / MQTT credentials over USB Serial or launch Docker.",
+    sendEsp: "Send to ESP32 (USB)",
+    sentEsp: "Sent to ESP32 NVS!",
+    connectSerialFirst: "Connect Serial First",
+    syncSd: "Sync SD Logs",
+    syncingSd: "Syncing SD...",
+    syncedSd: "Synced",
+    modules: "Modules",
+    guideTitle: "How to Connect (USB Serial vs. Wi-Fi / Server)",
+    guideOptA: "Option A — USB Serial (Direct Laptop / Field Sync)",
+    guideOptADesc: "Plug USB cable -> click Serial -> enter Wi-Fi & Server IP -> click Send to ESP32 (USB) -> click Sync SD Logs anytime to pull offline microSD records into PostgreSQL.",
+    guideOptB: "Option B — Wi-Fi / MQTT (24/7 Autonomous Mode)",
+    guideOptBDesc: "Run the Docker server (smartgarden-twin) on any lab PC/server -> enter that PC's IP in Server IP / Host once via USB -> ESP32 streams automatically over Wi-Fi and buffers to microSD whenever Wi-Fi drops.",
+    copy: "Copy",
+    copied: "Copied",
+  },
+  id: {
+    live: "AKTIF",
+    awaiting: "MENUNGGU",
+    health: "Sehat",
+    twin: "3D",
+    history: "Riwayat",
+    setup: "Atur",
+    actuators: "Pompa",
+    serial: "Serial",
+    serialOn: "Serial (Aktif)",
+    ws: "Wi-Fi / WS",
+    wsOn: "Wi-Fi / WS (Aktif)",
+    historyTitle: "Riwayat Telemetri & Log",
+    historySub: "Data tersimpan di PostgreSQL / TimescaleDB",
+    pauseLog: "Jeda Rekam",
+    resumeLog: "Rekam Dijeda (Lanjut)",
+    exportCsv: "Unduh CSV",
+    setupTitle: "Pengaturan Alat & Server",
+    setupSub: "Atur Wi-Fi / MQTT ESP32 lewat USB Serial atau jalankan server Docker.",
+    sendEsp: "Kirim ke ESP32 (USB)",
+    sentEsp: "Terkirim ke ESP32!",
+    connectSerialFirst: "Hubungkan Serial Dulu",
+    syncSd: "Sinkronisasi SD",
+    syncingSd: "Menyinkronkan SD...",
+    syncedSd: "Tersinkron",
+    modules: "Modul",
+    guideTitle: "Cara Menghubungkan (USB Serial vs. Wi-Fi / Server)",
+    guideOptA: "Opsi A — USB Serial (Langsung Laptop / Sinkronisasi Lapangan)",
+    guideOptADesc: "Colok kabel USB -> klik Serial -> isi Wi-Fi & IP Server -> klik Kirim ke ESP32 (USB) -> klik Sinkronisasi SD kapan saja untuk menarik log microSD ke PostgreSQL.",
+    guideOptB: "Opsi B — Wi-Fi / MQTT (Mode Otomatis 24/7)",
+    guideOptBDesc: "Jalankan server Docker (smartgarden-twin) di PC/server lab -> isi IP PC tersebut di Server IP / Host sekali lewat USB -> ESP32 mengirim data otomatis via Wi-Fi dan menyimpan ke microSD saat Wi-Fi terputus.",
+    copy: "Salin",
+    copied: "Tersalin",
+  },
+} as const;
 
 interface TelemetryState {
   air_temp: number | null;
@@ -94,7 +160,37 @@ function computeHealthScore(t: TelemetryState): number {
 
 export default function HomePage() {
   const [modelUrl, setModelUrl] = useState<string | null>(null);
-  const [theme, setTheme] = useState<BackgroundTheme>("light");
+  const [lang, setLang] = useState<"en" | "id">("en");
+  const [hoveredNav, setHoveredNav] = useState<string | null>(null);
+  const [clockNow, setClockNow] = useState<Date | null>(null);
+  const [colonVisible, setColonVisible] = useState<boolean>(true);
+  useEffect(() => {
+    queueMicrotask(() => setClockNow(new Date()));
+    const id = setInterval(() => setClockNow(new Date()), 30000);
+    const blink = setInterval(() => setColonVisible((v) => !v), 1000);
+    return () => {
+      clearInterval(id);
+      clearInterval(blink);
+    };
+  }, []);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const resetIdle = () => {
+      setHudVisible(true);
+      clearTimeout(timer);
+      timer = setTimeout(() => setHudVisible(false), 10000);
+    };
+    resetIdle();
+    window.addEventListener("pointerdown", resetIdle);
+    window.addEventListener("keydown", resetIdle);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("pointerdown", resetIdle);
+      window.removeEventListener("keydown", resetIdle);
+    };
+  }, []);
+  const t = COPY[lang];
   const [autoRotate, setAutoRotate] = useState<boolean>(false);
   const [hudVisible, setHudVisible] = useState<boolean>(true);
   const [telemetryOpen, setTelemetryOpen] = useState<boolean>(false);
@@ -102,13 +198,18 @@ export default function HomePage() {
   const [zoom, setZoom] = useState<number>(DEFAULT_ZOOM);
   const [growthStage] = useState<number>(1);
   const [activeView, setActiveView] = useState<"twin" | "history" | "setup">("twin");
-  const [historyBucket, setHistoryBucket] = useState<"raw" | "1m" | "5m" | "1h" | "1d">("5m");
+  const [historyBucket, setHistoryBucket] = useState<"5m" | "10m" | "15m" | "30m" | "1h" | "1d" | "1w" | "1mo">("5m");
+  const lastDbIngestRef = useRef<number>(0);
   const [historyRows, setHistoryRows] = useState<Array<Record<string, unknown>>>([]);
   const [historyLoading, setHistoryLoading] = useState<boolean>(false);
   const [cfgSsid, setCfgSsid] = useState<string>("YOUR_WIFI_SSID");
   const [cfgPass, setCfgPass] = useState<string>("YOUR_WIFI_PASSWORD");
   const [cfgHost, setCfgHost] = useState<string>("192.168.1.100");
   const [cfgDeviceId, setCfgDeviceId] = useState<string>("ESP32-AMCS-01");
+  const [activeDeviceId, setActiveDeviceId] = useState<string>("ESP32-AMCS-01");
+  const [knownDevices, setKnownDevices] = useState<string[]>(["ESP32-AMCS-01"]);
+  const [wsFeedback, setWsFeedback] = useState<string | null>(null);
+  const [guideOpen, setGuideOpen] = useState<boolean>(false);
   const [cfgCopied, setCfgCopied] = useState<string | null>(null);
 
   useEffect(() => {
@@ -128,9 +229,10 @@ export default function HomePage() {
     });
   }, []);
   const [telemetry, setTelemetry] = useState<TelemetryState>(EMPTY_TELEMETRY);
+  const [modulesStatus, setModulesStatus] = useState<Record<string, number> | null>(null);
+  const [sdSyncStatus, setSdSyncStatus] = useState<string | null>(null);
+  const sdSyncingRef = useRef<boolean>(false);
   const [hasSignal, setHasSignal] = useState<boolean>(false);
-  const [actionStatus, setActionStatus] = useState<string | null>(null);
-  const [pulseMs, setPulseMs] = useState<number>(3000);
   const [wsConnected, setWsConnected] = useState<boolean>(false);
   const [serialConnected, setSerialConnected] = useState<boolean>(false);
   const [loggingEnabled, setLoggingEnabled] = useState<boolean>(true);
@@ -162,7 +264,6 @@ export default function HomePage() {
   const [updateModalOpen, setUpdateModalOpen] = useState<boolean>(false);
   const [copiedUpgrade, setCopiedUpgrade] = useState<boolean>(false);
 
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const activeObjectUrlRef = useRef<string | null>(null);
   const serialWriterRef = useRef<WritableStreamDefaultWriter<Uint8Array> | null>(null);
 
@@ -219,46 +320,6 @@ export default function HomePage() {
     };
   }, []);
 
-  const writeSerialCommand = async (command: Record<string, unknown>) => {
-    if (!serialWriterRef.current) return;
-    try {
-      const encoded = new TextEncoder().encode(JSON.stringify(command) + "\n");
-      await serialWriterRef.current.write(encoded);
-    } catch {
-      // Ignore serial write errors
-    }
-  };
-
-  const dispatchPump = async (target: "pump_1" | "pump_2" | "pump_3", duration: number) => {
-    // Firmware wire format: {"cmd":"PUMP","channel":1,"duration_ms":3000} (0 stops the channel)
-    const channel = Number(target.split("_")[1]);
-    await writeSerialCommand({ cmd: "PUMP", channel, duration_ms: duration });
-    const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-    try {
-      const res = await fetch(`${apiBase}/api/actuators/pump`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ device_id: "ESP32-AMCS-01", target, duration }),
-      });
-      setActionStatus(res.ok ? `Dispatched ${target} (${duration / 1000}s)` : `Rejected (${res.status})`);
-    } catch {
-      setActionStatus(serialConnected ? `Sent ${target} via Serial` : "Backend offline");
-    }
-    setTimeout(() => setActionStatus(null), 2500);
-  };
-
-  const stopAllPumps = async () => {
-    await writeSerialCommand({ cmd: "STOP_ALL" });
-    const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-    try {
-      await fetch(`${apiBase}/api/actuators/stop-all`, { method: "POST" });
-      setActionStatus("STOP ALL dispatched");
-    } catch {
-      setActionStatus(serialConnected ? "STOP ALL sent via Serial" : "Backend offline");
-    }
-    setTimeout(() => setActionStatus(null), 2500);
-  };
-
   const wsRef = useRef<WebSocket | null>(null);
   const serialPortRef = useRef<{ close: () => Promise<void> } | null>(null);
   const serialReaderRef = useRef<ReadableStreamDefaultReader<Uint8Array> | null>(null);
@@ -272,9 +333,18 @@ export default function HomePage() {
       return;
     }
     const wsUrl = process.env.NEXT_PUBLIC_WS_URL || "ws://localhost:8000/ws/telemetry";
+    setWsFeedback(`Connecting to ${wsUrl}...`);
     const ws = new WebSocket(wsUrl);
     wsRef.current = ws;
-    ws.onopen = () => setWsConnected(true);
+    ws.onopen = () => {
+      setWsConnected(true);
+      setWsFeedback(`Connected (${activeDeviceId})`);
+      setTimeout(() => setWsFeedback(null), 3000);
+    };
+    ws.onerror = () => {
+      setWsFeedback("Server unreachable — check Setup");
+      setTimeout(() => setWsFeedback(null), 5000);
+    };
     ws.onclose = () => {
       wsRef.current = null;
       setWsConnected(false);
@@ -282,7 +352,15 @@ export default function HomePage() {
     ws.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
+        if (typeof data.device_id === "string" && data.device_id.trim()) {
+          const devId = data.device_id.trim();
+          setKnownDevices((prev) => (prev.includes(devId) ? prev : [...prev, devId]));
+          if (devId !== activeDeviceId) return;
+        }
         setTelemetry((prev) => mergeTelemetry(prev, data));
+        if (data.modules && typeof data.modules === "object") {
+          setModulesStatus(data.modules as Record<string, number>);
+        }
         setHasSignal(true);
       } catch {
         // Ignore malformed frames
@@ -340,15 +418,31 @@ export default function HomePage() {
           if (!line.trim().startsWith("{")) continue;
           try {
             const data = JSON.parse(line);
-            if (data && typeof data === "object" && !("ack" in data)) {
+            if (data && typeof data === "object" && data.ack === "DUMP_SD") {
+              sdSyncingRef.current = false;
+              setSdSyncStatus(`${t.syncedSd} (${Number(data.count ?? 0)})`);
+              setTimeout(() => setSdSyncStatus(null), 4000);
+            } else if (data && typeof data === "object" && !("ack" in data)) {
+              if (typeof data.device_id === "string" && data.device_id.trim()) {
+                const devId = data.device_id.trim();
+                setKnownDevices((prev) => (prev.includes(devId) ? prev : [...prev, devId]));
+              }
               const merged = mergeTelemetry(EMPTY_TELEMETRY, data);
               setTelemetry((prev) => mergeTelemetry(prev, data));
+              if (data.modules && typeof data.modules === "object") {
+                setModulesStatus(data.modules as Record<string, number>);
+              }
               setHasSignal(true);
-              if (loggingEnabledRef.current) {
+              if (sdSyncingRef.current || (loggingEnabledRef.current && Date.now() - lastDbIngestRef.current >= 60000)) {
+                if (!sdSyncingRef.current) lastDbIngestRef.current = Date.now();
                 fetch(`${apiBase}/api/telemetry/ingest`, {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ device_id: cfgDeviceId || "ESP32-AMCS-01", ...merged }),
+                  body: JSON.stringify({
+                    device_id: cfgDeviceId || "ESP32-AMCS-01",
+                    ts: typeof data.ts === "string" ? data.ts : undefined,
+                    ...merged,
+                  }),
                 }).catch(() => {});
               }
             }
@@ -362,11 +456,6 @@ export default function HomePage() {
     }
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) loadFile(file);
-  };
-
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setIsDragging(false);
@@ -378,7 +467,20 @@ export default function HomePage() {
     setZoom(nextZoom);
   }, []);
 
-  const isLight = theme === "light";
+  const triggerSdSync = async () => {
+    if (!serialWriterRef.current) {
+      await connectWebSerial();
+    }
+    if (!serialWriterRef.current) {
+      setSdSyncStatus(t.connectSerialFirst);
+      setTimeout(() => setSdSyncStatus(null), 2500);
+      return;
+    }
+    sdSyncingRef.current = true;
+    setSdSyncStatus(t.syncingSd);
+    await serialWriterRef.current.write(new TextEncoder().encode('{"cmd":"DUMP_SD"}\n'));
+  };
+
   const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
   useEffect(() => {
@@ -400,9 +502,7 @@ export default function HomePage() {
 
   return (
     <main
-      className={`relative h-screen w-screen overflow-hidden transition-colors duration-300 ${
-        isLight ? "bg-[#f4f4f5]" : "bg-[#090b0f]"
-      }`}
+      className="relative h-screen w-screen overflow-hidden bg-[#87CEEB]"
       onDragOver={(e) => {
         e.preventDefault();
         setIsDragging(true);
@@ -410,52 +510,73 @@ export default function HomePage() {
       onDragLeave={() => setIsDragging(false)}
       onDrop={handleDrop}
     >
-      {/* Minimalist 52px Left Icon Sidebar */}
-      {hudVisible && (
-        <nav
-          aria-label="Workspace Views"
-          className={`fixed top-0 left-0 z-30 flex w-[52px] flex-col items-center gap-2 bg-transparent py-3 ${
-            isLight ? "text-zinc-700" : "text-zinc-300"
+      {/* Top-Center Penpot Header (Plant name in Ubuntu Mono + scientific name in MuseoModerno) */}
+      {activeView === "twin" && (
+        <header
+          className={`pointer-events-none fixed top-16 left-1/2 z-20 -translate-x-1/2 text-center select-none transition-opacity duration-1000 ${
+            hudVisible ? "opacity-100" : "opacity-0"
           }`}
         >
+          <h1 className="font-[family-name:var(--font-ubuntu-mono)] text-5xl font-normal tracking-tight text-white drop-shadow md:text-6xl">
+            Hydroponic Basil
+          </h1>
+          <p className="mt-1 font-[family-name:var(--font-museo)] text-base uppercase text-white/85 drop-shadow">
+            Ocimum basilicum
+          </p>
+        </header>
+      )}
+
+      {/* Minimalist Cozy Left Circular Icon Rail (64x64px, 28px gap, Penpot left-14) */}
+      <nav
+        aria-label="Workspace Views"
+        className={`fixed top-1/2 left-14 z-30 flex -translate-y-1/2 flex-col items-start gap-7 bg-transparent transition-opacity duration-1000 ${
+          hudVisible ? "opacity-100" : "pointer-events-none opacity-0"
+        }`}
+      >
           {(
             [
-              { id: "twin", label: "3D Digital Twin", icon: Box },
-              { id: "history", label: "Historical Telemetry & Logs", icon: Database },
-              { id: "setup", label: "Hardware & Server Setup", icon: Wrench },
+              { id: "twin", label: t.twin, desc: "3D Digital Twin", icon: Box },
+              { id: "history", label: t.history, desc: t.historyTitle, icon: Database },
+              { id: "setup", label: t.setup, desc: t.setupTitle, icon: Wrench },
             ] as const
           ).map((item) => {
             const Icon = item.icon;
             const active = activeView === item.id;
             return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveView(item.id)}
-                title={item.label}
-                aria-label={item.label}
-                className={`flex h-9 w-9 items-center justify-center rounded-none border transition ${
-                  active
-                    ? isLight
-                      ? "border-emerald-600/40 bg-emerald-500/15 text-emerald-800"
-                      : "border-emerald-400/40 bg-emerald-500/20 text-emerald-300"
-                    : isLight
-                      ? "border-transparent hover:bg-zinc-900/5"
-                      : "border-transparent hover:bg-white/10"
-                }`}
-              >
-                <Icon className="h-4 w-4" />
-              </button>
+              <div key={item.id} className="relative flex items-center">
+                <button
+                  type="button"
+                  onClick={() => setActiveView(item.id)}
+                  onMouseEnter={() => setHoveredNav(item.id)}
+                  onMouseLeave={() => setHoveredNav(null)}
+                  title={item.label}
+                  aria-label={item.label}
+                  className="group flex flex-col items-center gap-1"
+                >
+                  <span
+                    className={`flex h-16 w-16 items-center justify-center rounded-full border backdrop-blur-md transition ${
+                      active
+                        ? "border-emerald-400/60 bg-black/80 text-emerald-300"
+                        : "border-white/15 bg-black/65 text-zinc-200 hover:border-white/30 hover:bg-black/80"
+                    }`}
+                  >
+                    <Icon className="h-6 w-6" />
+                  </span>
+                </button>
+                {hoveredNav === item.id && (
+                  <span className="pointer-events-none absolute left-20 whitespace-nowrap font-[family-name:var(--font-ubuntu-mono)] text-lg text-white drop-shadow">
+                    &gt;&gt; {item.desc}
+                  </span>
+                )}
+              </div>
             );
           })}
         </nav>
-      )}
 
       {/* Full-screen 3D Viewport */}
       <div className="h-full w-full">
         <SceneViewer
           modelUrl={modelUrl}
-          theme={theme}
           autoRotate={autoRotate}
           zoom={zoom}
           growthStage={growthStage}
@@ -475,182 +596,173 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* Top-right minimalist toolbar + HUD toggle */}
-      <div className="absolute top-4 right-4 z-20 flex items-center gap-2">
-        {hudVisible && (
-          <div
-            className={`flex items-center gap-1 rounded-none border p-1 shadow-xl backdrop-blur-md ${
-              isLight
-                ? "border-black/10 bg-white/75 text-zinc-700"
-                : "border-white/10 bg-zinc-950/65 text-zinc-300"
+      {/* Top-right Penpot pill bars + 64x64px HUD toggle */}
+      <div className="fixed top-16 right-14 z-20 flex items-center gap-4">
+        <div
+          className={`flex h-16 items-center gap-2 rounded-full border border-white/15 bg-black/65 p-2 text-zinc-200 shadow-xl backdrop-blur-md transition-opacity duration-1000 ${
+            hudVisible ? "opacity-100" : "pointer-events-none opacity-0"
+          }`}
+        >
+          <button
+            type="button"
+            onClick={connectWebSerial}
+            className={`flex h-12 items-center gap-2 rounded-full px-4 text-xs font-medium transition ${
+              serialConnected
+                ? "bg-emerald-500/25 text-emerald-300"
+                : "text-zinc-200 hover:bg-white/10"
             }`}
           >
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".glb,.gltf"
-              onChange={handleFileChange}
-              className="hidden"
-            />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              title="Load .GLB / .GLTF"
-              className={`flex items-center gap-1.5 rounded-none px-2.5 py-1.5 text-xs font-medium transition ${
-                isLight
-                  ? "bg-emerald-600 text-white hover:bg-emerald-700"
-                  : "bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30"
-              }`}
-            >
-              <Upload className="h-3.5 w-3.5" />
-              <span>.GLB</span>
-            </button>
+            <Usb className="h-5 w-5" />
+            <span>{serialConnected ? t.serialOn : t.serial}</span>
+          </button>
+          <button
+            type="button"
+            onClick={connectWebSocket}
+            className={`flex h-12 items-center gap-2 rounded-full px-4 text-xs font-medium transition ${
+              wsConnected
+                ? "bg-emerald-500/25 text-emerald-300"
+                : "text-zinc-200 hover:bg-white/10"
+            }`}
+          >
+            <Wifi className="h-5 w-5" />
+            <span>{wsConnected ? t.wsOn : t.ws}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setHudVisible((v) => !v)}
+            title={hudVisible ? "Hide HUD" : "Show HUD"}
+            className="flex h-12 w-12 items-center justify-center rounded-full text-zinc-200 transition hover:bg-white/10"
+          >
+            {hudVisible ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+          </button>
+        </div>
 
+        <div
+          className={`flex h-16 items-center gap-2 rounded-full border border-white/15 bg-black/65 p-2 text-zinc-200 shadow-xl backdrop-blur-md transition-opacity duration-1000 ${
+            hudVisible ? "opacity-100" : "pointer-events-none opacity-0"
+          }`}
+        >
             <button
               type="button"
               onClick={() => setTelemetryOpen((v) => !v)}
               title="Toggle Telemetry HUD"
-              className={`flex h-7 w-7 items-center justify-center rounded-none transition ${
+              className={`flex h-12 w-12 items-center justify-center rounded-full transition ${
                 telemetryOpen
-                  ? isLight
-                    ? "bg-black/10 text-zinc-950"
-                    : "bg-white/15 text-white"
-                  : isLight
-                    ? "hover:bg-black/5 hover:text-zinc-950"
-                    : "hover:bg-white/10 hover:text-white"
+                  ? "bg-white/20 text-white"
+                  : "text-zinc-200 hover:bg-white/10"
               }`}
             >
-              <Activity className="h-3.5 w-3.5" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setTheme(isLight ? "dark" : "light")}
-              title={isLight ? "Switch to Dark" : "Switch to Light"}
-              className={`flex h-7 w-7 items-center justify-center rounded-none transition ${
-                isLight
-                  ? "hover:bg-black/5 hover:text-zinc-950"
-                  : "hover:bg-white/10 hover:text-white"
-              }`}
-            >
-              {isLight ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+              <Activity className="h-5 w-5" />
             </button>
 
             <button
               type="button"
               onClick={() => setAutoRotate((prev) => !prev)}
               title="Toggle Auto-Rotate"
-              className={`flex h-7 w-7 items-center justify-center rounded-none transition ${
+              className={`flex h-12 w-12 items-center justify-center rounded-full transition ${
                 autoRotate
-                  ? isLight
-                    ? "bg-black/10 text-zinc-950"
-                    : "bg-white/15 text-white"
-                  : isLight
-                    ? "hover:bg-black/5 hover:text-zinc-950"
-                    : "hover:bg-white/10 hover:text-white"
+                  ? "bg-white/20 text-white"
+                  : "text-zinc-200 hover:bg-white/10"
               }`}
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${autoRotate ? "animate-spin" : ""}`} />
+              <RefreshCw className={`h-5 w-5 ${autoRotate ? "animate-spin" : ""}`} />
             </button>
 
-            {updateInfo && (
-              <button
-                type="button"
-                onClick={() => setUpdateModalOpen(true)}
-                title="System Version & Update Check"
-                className={`flex items-center gap-1 rounded-none px-2 py-1 text-[11px] font-medium transition ${
-                  updateInfo.update_available
-                    ? isLight
-                      ? "bg-amber-500/20 text-amber-800 hover:bg-amber-500/30"
-                      : "bg-amber-500/25 text-amber-300 hover:bg-amber-500/35"
-                    : isLight
-                      ? "bg-black/5 text-zinc-600 hover:bg-black/10"
-                      : "bg-white/5 text-zinc-400 hover:bg-white/10"
-                }`}
-              >
-                {updateInfo.update_available && <ArrowUpCircle className="h-3 w-3" />}
-                <span>
-                  {updateInfo.update_available
-                    ? `Update (${updateChannel === "dev" ? updateInfo.latest_sha : updateInfo.latest_version})`
-                    : updateChannel === "dev"
-                      ? `dev@${updateInfo.current_sha ?? "local"}`
-                      : `v${updateInfo.current_version}`}
-                </span>
-              </button>
-            )}
+            <span className="h-6 w-px bg-white/15" />
+
+            <button
+              type="button"
+              onClick={() => setLang((l) => (l === "en" ? "id" : "en"))}
+              title="Switch Language (EN / ID)"
+              className="flex h-12 w-12 items-center justify-center rounded-full text-xs font-semibold text-zinc-200 transition hover:bg-white/10"
+            >
+              {lang.toUpperCase()}
+            </button>
           </div>
-        )}
 
         <button
           type="button"
-          onClick={() => setHudVisible((v) => !v)}
-          title={hudVisible ? "Hide HUD" : "Show HUD"}
-          className={`flex h-9 w-9 items-center justify-center rounded-none border backdrop-blur-md transition ${
-            isLight
-              ? "border-black/10 bg-white/75 text-zinc-700 hover:border-black/20 hover:text-zinc-950"
-              : "border-white/10 bg-zinc-950/65 text-zinc-300 hover:border-white/20 hover:text-white"
+          onClick={() => setUpdateModalOpen(true)}
+          title="System Version & Update Check"
+          className={`relative flex h-16 w-16 items-center justify-center rounded-full border border-white/15 bg-black/65 text-zinc-200 shadow-xl backdrop-blur-md transition-all duration-1000 hover:border-white/30 hover:bg-black/80 ${
+            hudVisible ? "opacity-100" : "pointer-events-none opacity-0"
           }`}
         >
-          {hudVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+          <Mail className="h-5 w-5" />
+          {updateInfo?.update_available && (
+            <span className="absolute top-2.5 right-2.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
+              1
+            </span>
+          )}
         </button>
       </div>
 
-      {/* Collapsible Telemetry & Actuator HUD (top-left) */}
+      {/* WebSocket / Connection Feedback Toast */}
+      {hudVisible && wsFeedback && (
+        <div className="fixed top-36 right-14 z-30 rounded-full border border-white/15 bg-black/75 px-4 py-1.5 text-xs text-zinc-100 shadow-lg backdrop-blur-md">
+          {wsFeedback}
+        </div>
+      )}
+
+      {/* Collapsible Telemetry & Actuator HUD (anchored below top-right pill bar) */}
       {hudVisible && telemetryOpen && (
-        <aside
-          className={`absolute top-4 left-16 z-20 w-72 rounded-none border p-3.5 text-xs shadow-2xl backdrop-blur-md ${
-            isLight
-              ? "border-black/10 bg-white/80 text-zinc-800"
-              : "border-white/10 bg-zinc-950/75 text-zinc-200"
-          }`}
-        >
-          <div className="mb-2.5 flex items-center justify-between">
+        <aside className="fixed top-36 right-14 z-20 w-72 rounded-2xl border border-white/15 bg-black/65 p-3.5 text-xs text-zinc-100 shadow-2xl backdrop-blur-md">
+          <div className="mb-2 flex items-center justify-between gap-2">
             <span className="font-semibold tracking-wide uppercase">
-              {hasSignal ? "Live Telemetry" : "Awaiting Signal"}
+              {hasSignal ? t.live : t.awaiting}
             </span>
             <span
-              className={`rounded-none px-2 py-0.5 text-[10px] font-semibold ${
+              className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
                 healthScore >= 80
-                  ? isLight
-                    ? "bg-emerald-500/15 text-emerald-800"
-                    : "bg-emerald-500/20 text-emerald-400"
+                  ? "bg-emerald-500/20 text-emerald-300"
                   : healthScore >= 50
-                    ? isLight
-                      ? "bg-amber-500/15 text-amber-800"
-                      : "bg-amber-500/20 text-amber-400"
-                    : isLight
-                      ? "bg-red-500/15 text-red-700"
-                      : "bg-red-500/20 text-red-400"
+                    ? "bg-amber-500/20 text-amber-300"
+                    : "bg-red-500/20 text-red-300"
               }`}
             >
-              Health {healthScore}%
+              {t.health} {healthScore}%
             </span>
           </div>
 
+          <div className="mb-2.5">
+            <select
+              value={activeDeviceId}
+              onChange={(e) => setActiveDeviceId(e.target.value)}
+              aria-label="Active Device"
+              className="w-full rounded-xl border border-white/15 bg-black/50 px-2.5 py-1 text-[11px] font-mono text-zinc-100 outline-none"
+            >
+              {Array.from(new Set([...knownDevices, cfgDeviceId || "ESP32-AMCS-01"])).map((id) => (
+                <option key={id} value={id} className="bg-zinc-900">
+                  {id}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div className="grid grid-cols-2 gap-1.5 text-xs tabular-nums">
-            <div className={`rounded-none border px-2.5 py-1.5 ${isLight ? "border-zinc-900/10 bg-white text-zinc-900" : "border-white/10 bg-white/5"}`}>
+            <div className="rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5">
               Air: {telemetry.air_temp !== null ? `${telemetry.air_temp}°C` : "--"}
             </div>
-            <div className={`rounded-none border px-2.5 py-1.5 ${isLight ? "border-zinc-900/10 bg-white text-zinc-900" : "border-white/10 bg-white/5"}`}>
+            <div className="rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5">
               RH: {telemetry.air_hum !== null ? `${telemetry.air_hum}%` : "--"}
             </div>
-            <div className={`rounded-none border px-2.5 py-1.5 ${isLight ? "border-zinc-900/10 bg-white text-zinc-900" : "border-white/10 bg-white/5"}`}>
+            <div className="rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5">
               Light: {telemetry.light_pct !== null ? `${telemetry.light_pct}%` : "--"}
             </div>
-            <div className={`rounded-none border px-2.5 py-1.5 ${isLight ? "border-zinc-900/10 bg-white text-zinc-900" : "border-white/10 bg-white/5"}`}>
+            <div className="rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5">
               H2O: {telemetry.water_temp !== null ? `${telemetry.water_temp}°C` : "--"}
             </div>
-            <div className={`rounded-none border px-2.5 py-1.5 ${isLight ? "border-zinc-900/10 bg-white text-zinc-900" : "border-white/10 bg-white/5"}`}>
+            <div className="rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5">
               pH: {telemetry.water_ph !== null ? telemetry.water_ph.toFixed(2) : "--"}
             </div>
-            <div className={`rounded-none border px-2.5 py-1.5 ${isLight ? "border-zinc-900/10 bg-white text-zinc-900" : "border-white/10 bg-white/5"}`}>
+            <div className="rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5">
               TDS: {telemetry.water_tds !== null ? `${telemetry.water_tds} ppm` : "--"}
             </div>
           </div>
 
           {/* Actuator Status */}
-          <div className={`mt-3 border-t pt-2.5 ${isLight ? "border-zinc-900/10" : "border-white/10"}`}>
-            <div className="mb-1.5 text-[11px] font-medium">Actuators</div>
+          <div className="mt-3 border-t border-white/10 pt-2.5">
+            <div className="mb-1.5 text-[11px] font-medium">{t.actuators}</div>
             <div className="grid grid-cols-3 gap-1.5 text-[11px]">
               {(
                 [
@@ -661,14 +773,10 @@ export default function HomePage() {
               ).map((p) => (
                 <div
                   key={p.id}
-                  className={`rounded-none border py-1 text-center font-medium ${
+                  className={`rounded-xl border py-1 text-center font-medium ${
                     p.active
-                      ? isLight
-                        ? "border-emerald-600/40 bg-emerald-500/15 text-emerald-800"
-                        : "border-emerald-400/50 bg-emerald-500/25 text-emerald-300"
-                      : isLight
-                        ? "border-zinc-900/10 bg-white text-zinc-800"
-                        : "border-white/10 bg-white/5 text-zinc-200"
+                      ? "border-emerald-400/50 bg-emerald-500/25 text-emerald-300"
+                      : "border-white/10 bg-white/5 text-zinc-200"
                   }`}
                 >
                   {p.label}
@@ -677,131 +785,57 @@ export default function HomePage() {
             </div>
           </div>
 
-          <div className="mt-3 flex gap-1.5">
-            <button
-              type="button"
-              onClick={connectWebSerial}
-              className={`flex flex-1 items-center justify-center gap-1 rounded-none border py-1.5 text-[11px] font-medium transition ${
-                serialConnected
-                  ? isLight
-                    ? "border-zinc-900 bg-zinc-900 text-white"
-                    : "border-white/40 bg-white/20 text-white"
-                  : isLight
-                    ? "border-zinc-900/15 bg-white text-zinc-800 hover:bg-zinc-900/5"
-                    : "border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10"
-              }`}
-            >
-              <Usb className="h-3 w-3" />
-              <span>{serialConnected ? "Serial (On)" : "Serial"}</span>
-            </button>
-            <button
-              type="button"
-              onClick={connectWebSocket}
-              className={`flex flex-1 items-center justify-center gap-1 rounded-none border py-1.5 text-[11px] font-medium transition ${
-                wsConnected
-                  ? isLight
-                    ? "border-zinc-900 bg-zinc-900 text-white"
-                    : "border-white/40 bg-white/20 text-white"
-                  : isLight
-                    ? "border-zinc-900/15 bg-white text-zinc-800 hover:bg-zinc-900/5"
-                    : "border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10"
-              }`}
-            >
-              <Wifi className="h-3 w-3" />
-              <span>{wsConnected ? "Wi-Fi / WS (On)" : "Wi-Fi / WS"}</span>
-            </button>
-          </div>
-          {(serialConnected || wsConnected) && (
-            <p className={`mt-1.5 text-center text-[10px] ${isLight ? "text-zinc-600" : "text-zinc-400"}`}>
-              {serialConnected && wsConnected
-                ? "Connected: Serial + WS"
-                : serialConnected
-                  ? "Connected via USB Serial"
-                  : "Connected via WebSocket"}
-            </p>
+          {/* Live Module Status */}
+          {modulesStatus && (
+            <div className="mt-3 border-t border-white/10 pt-2.5">
+              <div className="mb-1.5 text-[11px] font-medium">{t.modules}</div>
+              <div className="flex flex-wrap gap-1 text-[10px]">
+                {(["ads", "rtc", "sd", "dht", "h2o"] as const).map((k) => {
+                  const ok = modulesStatus[k] === 1;
+                  return (
+                    <span
+                      key={k}
+                      className={`rounded-full border px-2 py-0.5 font-medium uppercase ${
+                        ok
+                          ? "border-emerald-400/40 bg-emerald-500/20 text-emerald-300"
+                          : "border-white/10 bg-white/5 text-zinc-400"
+                      }`}
+                    >
+                      {k}: {ok ? "OK" : "NO"}
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
           )}
         </aside>
       )}
-
-      {/* Left-edge vertical line slider (Zoom In / Out) + minimal icon-only reset */}
-      {hudVisible && activeView === "twin" && (
-        <div className="absolute top-1/2 left-4 z-20 flex -translate-y-1/2 flex-col items-center gap-3">
-          <div
-            className="group relative flex h-44 w-6 items-center justify-center"
-            title="Zoom"
-          >
-            <div
-              className={`pointer-events-none relative h-full w-[2px] rounded-none transition-all duration-200 group-hover:w-1.5 ${
-                isLight
-                  ? "bg-black/20 group-hover:bg-black/40"
-                  : "bg-white/20 group-hover:bg-white/40"
-              }`}
-            >
-              <div
-                className={`absolute left-1/2 h-2.5 w-2.5 -translate-x-1/2 translate-y-1/2 rounded-none transition-transform duration-150 group-hover:scale-125 ${
-                  isLight ? "bg-zinc-900" : "bg-white"
-                }`}
-                style={{ bottom: `${(1 - zoom) * 100}%` }}
-              />
-            </div>
-            <input
-              type="range"
-              aria-label="Camera zoom"
-              min={0}
-              max={1}
-              step={0.01}
-              value={1 - zoom}
-              onChange={(e) => setZoom(1 - parseFloat(e.target.value))}
-              className="absolute h-44 w-6 cursor-ns-resize opacity-0"
-              style={{ writingMode: "vertical-lr", direction: "rtl" }}
-            />
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setZoom(DEFAULT_ZOOM)}
-            title="Reset zoom"
-            className={`transition ${
-              isLight
-                ? "text-zinc-500 hover:text-zinc-950"
-                : "text-zinc-500 hover:text-white"
-            }`}
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
       {/* View 2: Historical Telemetry & Logs */}
       {activeView === "history" && (
-        <section
-          className={`fixed inset-0 z-25 overflow-y-auto p-6 pl-16 backdrop-blur-md ${
-            isLight ? "bg-white/90 text-zinc-900" : "bg-zinc-950/90 text-zinc-100"
-          }`}
-        >
+        <section className="fixed inset-0 z-25 overflow-y-auto bg-black/80 p-6 pt-36 pr-14 pb-10 pl-36 text-zinc-100 backdrop-blur-md">
           <div className="mx-auto max-w-5xl space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
-                <h1 className="text-base font-semibold">Historical Telemetry & Logs</h1>
-                <p className={`text-xs ${isLight ? "text-zinc-600" : "text-zinc-400"}`}>
-                  Stored PostgreSQL / TimescaleDB records for ESP32-AMCS-01
+                <h1 className="font-[family-name:var(--font-ubuntu-mono)] text-3xl font-semibold md:text-4xl">{t.historyTitle}</h1>
+                <p className="mt-1 text-base text-zinc-300">
+                  {t.historySub} ({cfgDeviceId || "ESP32-AMCS-01"})
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <select
                   value={historyBucket}
-                  onChange={(e) => setHistoryBucket(e.target.value as "raw" | "1m" | "5m" | "1h" | "1d")}
+                  onChange={(e) => setHistoryBucket(e.target.value as "5m" | "10m" | "15m" | "30m" | "1h" | "1d" | "1w" | "1mo")}
                   aria-label="Aggregation Interval"
-                  className={`rounded-none border px-2.5 py-1 text-xs font-medium outline-none ${
-                    isLight
-                      ? "border-zinc-900/15 bg-white text-zinc-900"
-                      : "border-white/15 bg-zinc-900 text-zinc-100"
-                  }`}
+                  className="rounded-lg border border-white/15 bg-zinc-900 px-3.5 py-2 text-sm font-medium text-zinc-100 outline-none"
                 >
-                  <option value="raw">Seconds (Raw)</option>
-                  <option value="1m">Every 1 Minute</option>
                   <option value="5m">Every 5 Minutes</option>
+                  <option value="10m">Every 10 Minutes</option>
+                  <option value="15m">Every 15 Minutes</option>
+                  <option value="30m">Every 30 Minutes</option>
                   <option value="1h">Every 1 Hour</option>
                   <option value="1d">Every 1 Day</option>
+                  <option value="1w">Every 1 Week</option>
+                  <option value="1mo">Every 1 Month</option>
                 </select>
                 <button
                   type="button"
@@ -815,70 +849,69 @@ export default function HomePage() {
                       localStorage.setItem("amcs_db_logging", "true");
                     }
                   }}
-                  className={`rounded-none border px-2.5 py-1 text-xs font-medium transition ${
+                  className={`rounded-lg border px-3.5 py-2 text-sm font-medium transition ${
                     loggingEnabled
-                      ? isLight
-                        ? "border-zinc-900/15 bg-white text-zinc-800 hover:bg-zinc-900/5"
-                        : "border-white/15 bg-white/5 text-zinc-200 hover:bg-white/10"
-                      : isLight
-                        ? "border-amber-600/40 bg-amber-500/15 text-amber-800"
-                        : "border-amber-400/40 bg-amber-500/20 text-amber-300"
+                      ? "border-white/15 bg-white/5 text-zinc-200 hover:bg-white/10"
+                      : "border-amber-400/40 bg-amber-500/20 text-amber-300"
                   }`}
                 >
-                  {loggingEnabled ? "Pause Logging" : "Logging Paused (Resume)"}
+                  {loggingEnabled ? t.pauseLog : t.resumeLog}
+                </button>
+                <button
+                  type="button"
+                  onClick={triggerSdSync}
+                  className="rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-2 text-sm font-medium text-emerald-200 transition hover:bg-emerald-500/25"
+                >
+                  {sdSyncStatus ?? t.syncSd}
                 </button>
                 <a
                   href={`${apiBase}/api/telemetry/export.csv?device_id=ESP32-AMCS-01&bucket=${historyBucket}&limit=500`}
-                  className={`flex items-center gap-1.5 rounded-none border px-3 py-1 text-xs font-medium transition ${
-                    isLight
-                      ? "border-zinc-900/15 bg-zinc-900 text-white hover:bg-zinc-800"
-                      : "border-white/15 bg-white text-zinc-900 hover:bg-zinc-200"
-                  }`}
+                  className="flex items-center gap-2 rounded-lg border border-white/15 bg-white px-4 py-2 text-sm font-medium text-zinc-900 transition hover:bg-zinc-200"
                 >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>Export CSV</span>
+                  <Download className="h-4 w-4" />
+                  <span>{t.exportCsv}</span>
                 </a>
               </div>
             </div>
 
-            <div className={`overflow-x-auto border ${isLight ? "border-zinc-900/10" : "border-white/10"}`}>
-              <table className="w-full text-left text-xs tabular-nums">
-                <thead className={isLight ? "bg-zinc-900/5 text-zinc-700" : "bg-white/5 text-zinc-300"}>
+            <div className="overflow-x-auto rounded-xl border border-white/10">
+              <table className="w-full text-left text-sm tabular-nums">
+                <thead className="bg-white/5 text-zinc-300">
                   <tr>
-                    <th className="px-3 py-2">Timestamp</th>
-                    <th className="px-3 py-2">Air (°C)</th>
-                    <th className="px-3 py-2">RH (%)</th>
-                    <th className="px-3 py-2">Light (%)</th>
-                    <th className="px-3 py-2">pH</th>
-                    <th className="px-3 py-2">TDS (ppm)</th>
-                    <th className="px-3 py-2">H2O (°C)</th>
+                    <th className="px-4 py-3">Timestamp</th>
+                    <th className="px-4 py-3">Air (°C)</th>
+                    <th className="px-4 py-3">RH (%)</th>
+                    <th className="px-4 py-3">Light (%)</th>
+                    <th className="px-4 py-3">pH</th>
+                    <th className="px-4 py-3">TDS (ppm)</th>
+                    <th className="px-4 py-3">H2O (°C)</th>
                   </tr>
                 </thead>
-                <tbody className={`divide-y ${isLight ? "divide-zinc-900/10" : "divide-white/10"}`}>
+                <tbody className="divide-y divide-white/10">
                   {historyLoading ? (
                     <tr>
-                      <td colSpan={7} className="px-3 py-6 text-center text-zinc-500">
+                      <td colSpan={7} className="px-4 py-8 text-center text-base text-zinc-400">
                         Loading records...
                       </td>
                     </tr>
                   ) : historyRows.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-3 py-6 text-center text-zinc-500">
+                      <td colSpan={7} className="px-4 py-8 text-center text-base text-zinc-400">
                         No stored records yet for this interval.
                       </td>
                     </tr>
                   ) : (
                     historyRows.map((row, idx) => (
                       <tr key={idx}>
-                        <td className="px-3 py-1.5 font-mono text-[11px]">
+                        <td className="px-4 py-2.5 font-mono text-sm">
                           {row.bucket ? new Date(String(row.bucket)).toLocaleString() : "—"}
                         </td>
-                        <td className="px-3 py-1.5">{row.air_temp != null ? Number(row.air_temp).toFixed(1) : "--"}</td>
-                        <td className="px-3 py-1.5">{row.air_hum != null ? Number(row.air_hum).toFixed(1) : "--"}</td>
-                        <td className="px-3 py-1.5">{row.light_pct != null ? Math.round(Number(row.light_pct)) : "--"}</td>
-                        <td className="px-3 py-1.5">{row.water_ph != null ? Number(row.water_ph).toFixed(2) : "--"}</td>
-                        <td className="px-3 py-1.5">{row.water_tds != null ? Math.round(Number(row.water_tds)) : "--"}</td>
-                        <td className="px-3 py-1.5">{row.water_temp != null ? Number(row.water_temp).toFixed(1) : "--"}</td>
+                        <td className="px-4 py-2.5">{row.air_temp != null ? Number(row.air_temp).toFixed(1) : "--"}</td>
+                        <td className="px-4 py-2.5">{row.air_hum != null ? Number(row.air_hum).toFixed(1) : "--"}</td>
+                        <td className="px-4 py-2.5">{row.light_pct != null ? Math.round(Number(row.light_pct)) : "--"}</td>
+                        <td className="px-4 py-2.5">{row.water_ph != null ? Number(row.water_ph).toFixed(2) : "--"}</td>
+                        <td className="px-4 py-2.5">{row.water_tds != null ? Math.round(Number(row.water_tds)) : "--"}</td>
+                        <td className="px-4 py-2.5">{row.water_temp != null ? Number(row.water_temp).toFixed(1) : "--"}</td>
                       </tr>
                     ))
                   )}
@@ -891,75 +924,94 @@ export default function HomePage() {
 
       {/* View 3: Hardware & Server Setup */}
       {activeView === "setup" && (
-        <section
-          className={`fixed inset-0 z-25 overflow-y-auto p-6 pl-16 backdrop-blur-md ${
-            isLight ? "bg-white/90 text-zinc-900" : "bg-zinc-950/90 text-zinc-100"
-          }`}
-        >
-          <div className="mx-auto max-w-3xl space-y-5">
+        <section className="fixed inset-0 z-25 overflow-y-auto bg-black/80 p-6 pt-36 pr-14 pb-10 pl-36 text-zinc-100 backdrop-blur-md">
+          <div className="mx-auto max-w-4xl space-y-6">
             <div>
-              <h1 className="text-base font-semibold">Hardware & Server Setup</h1>
-              <p className={`text-xs ${isLight ? "text-zinc-600" : "text-zinc-400"}`}>
-                Generate ESP32 Wi-Fi / MQTT credentials, provision over USB Serial, or launch the remote Docker server.
+              <h1 className="font-[family-name:var(--font-ubuntu-mono)] text-3xl font-semibold md:text-4xl">{t.setupTitle}</h1>
+              <p className="mt-1 text-base text-zinc-300">
+                {t.setupSub}
               </p>
             </div>
 
-            <div className={`grid gap-3 border p-4 sm:grid-cols-2 ${isLight ? "border-zinc-900/10 bg-zinc-900/5" : "border-white/10 bg-white/5"}`}>
-              <label className="space-y-1 text-xs">
+            <div className="grid gap-4 rounded-xl border border-white/10 bg-white/5 p-5 sm:grid-cols-2">
+              <label className="space-y-1.5 text-sm">
                 <span className="font-medium">Wi-Fi SSID</span>
                 <input
                   type="text"
                   value={cfgSsid}
                   onChange={(e) => setCfgSsid(e.target.value)}
-                  className={`w-full rounded-none border px-2.5 py-1.5 text-xs outline-none ${
-                    isLight ? "border-zinc-900/15 bg-white" : "border-white/15 bg-zinc-900"
-                  }`}
+                  className="w-full rounded-lg border border-white/15 bg-zinc-900 px-3.5 py-2 text-sm outline-none"
                 />
               </label>
-              <label className="space-y-1 text-xs">
+              <label className="space-y-1.5 text-sm">
                 <span className="font-medium">Wi-Fi Password</span>
                 <input
                   type="text"
                   value={cfgPass}
                   onChange={(e) => setCfgPass(e.target.value)}
-                  className={`w-full rounded-none border px-2.5 py-1.5 text-xs outline-none ${
-                    isLight ? "border-zinc-900/15 bg-white" : "border-white/15 bg-zinc-900"
-                  }`}
+                  className="w-full rounded-lg border border-white/15 bg-zinc-900 px-3.5 py-2 text-sm outline-none"
                 />
               </label>
-              <label className="space-y-1 text-xs">
+              <label className="space-y-1.5 text-sm">
                 <span className="font-medium">Server IP / Host (MQTT Broker)</span>
                 <input
                   type="text"
                   value={cfgHost}
                   onChange={(e) => setCfgHost(e.target.value)}
-                  className={`w-full rounded-none border px-2.5 py-1.5 text-xs outline-none ${
-                    isLight ? "border-zinc-900/15 bg-white" : "border-white/15 bg-zinc-900"
-                  }`}
+                  className="w-full rounded-lg border border-white/15 bg-zinc-900 px-3.5 py-2 text-sm outline-none"
                 />
               </label>
-              <label className="space-y-1 text-xs">
+              <label className="space-y-1.5 text-sm">
                 <span className="font-medium">Device ID</span>
                 <input
                   type="text"
                   value={cfgDeviceId}
-                  onChange={(e) => setCfgDeviceId(e.target.value)}
-                  className={`w-full rounded-none border px-2.5 py-1.5 text-xs outline-none ${
-                    isLight ? "border-zinc-900/15 bg-white" : "border-white/15 bg-zinc-900"
-                  }`}
+                  onChange={(e) => setCfgDeviceId(e.target.value.replace(/\s+/g, "-"))}
+                  className="w-full rounded-lg border border-white/15 bg-zinc-900 px-3.5 py-2 text-sm outline-none"
                 />
               </label>
             </div>
 
-            <div className={`space-y-2 border p-4 ${isLight ? "border-zinc-900/10" : "border-white/10"}`}>
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold">1. USB Serial Provisioning Command (No Reflash)</span>
-                <div className="flex items-center gap-1.5">
+            <div className="rounded-xl border border-white/10 bg-white/5 p-4">
+              <button
+                type="button"
+                onClick={() => setGuideOpen((v) => !v)}
+                className="flex w-full items-center justify-between text-left text-base font-semibold text-zinc-100"
+              >
+                <span>{t.guideTitle}</span>
+                <span className="text-sm text-zinc-400">{guideOpen ? "−" : "+"}</span>
+              </button>
+              {guideOpen && (
+                <div className="mt-3 space-y-2.5 border-t border-white/10 pt-3 text-sm text-zinc-300">
+                  <div>
+                    <p className="font-semibold text-emerald-300">{t.guideOptA}</p>
+                    <p className="mt-0.5 text-zinc-300">{t.guideOptADesc}</p>
+                  </div>
+                  <div>
+                    <p className="font-semibold text-sky-300">{t.guideOptB}</p>
+                    <p className="mt-0.5 text-zinc-300">{t.guideOptBDesc}</p>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-3 rounded-xl border border-white/10 p-5">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-base font-semibold">1. USB Serial Provisioning Command (No Reflash)</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={triggerSdSync}
+                    className="rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-1.5 text-sm font-medium text-emerald-200 transition hover:bg-emerald-500/25"
+                  >
+                    {sdSyncStatus ?? t.syncSd}
+                  </button>
                   <button
                     type="button"
                     onClick={async () => {
-                      const cmd = JSON.stringify({ cmd: "SET_NET", ssid: cfgSsid, pass: cfgPass, broker: cfgHost });
-                      localStorage.setItem("amcs_net_cfg", JSON.stringify({ cfgSsid, cfgPass, cfgHost, cfgDeviceId }));
+                      const cleanDevId = (cfgDeviceId || "ESP32-AMCS-01").replace(/\s+/g, "-");
+                      const cmd = JSON.stringify({ cmd: "SET_NET", ssid: cfgSsid, pass: cfgPass, broker: cfgHost, device_id: cleanDevId });
+                      localStorage.setItem("amcs_net_cfg", JSON.stringify({ cfgSsid, cfgPass, cfgHost, cfgDeviceId: cleanDevId }));
                       if (!serialWriterRef.current) {
                         await connectWebSerial();
                       }
@@ -972,39 +1024,38 @@ export default function HomePage() {
                         setTimeout(() => setCfgCopied(null), 2500);
                       }
                     }}
-                    className="rounded-none border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium"
+                    className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-3.5 py-1.5 text-sm font-medium text-sky-200 transition hover:bg-sky-500/25"
                   >
                     {cfgCopied === "flushed"
-                      ? "Sent to ESP32 NVS!"
+                      ? t.sentEsp
                       : cfgCopied === "no_serial"
-                        ? "Connect Serial First"
-                        : "Send to ESP32 (USB)"}
+                        ? t.connectSerialFirst
+                        : t.sendEsp}
                   </button>
                   <button
                     type="button"
                     onClick={() => {
-                      const cmd = JSON.stringify({ cmd: "SET_NET", ssid: cfgSsid, pass: cfgPass, broker: cfgHost });
-                      localStorage.setItem("amcs_net_cfg", JSON.stringify({ cfgSsid, cfgPass, cfgHost, cfgDeviceId }));
+                      const cleanDevId = (cfgDeviceId || "ESP32-AMCS-01").replace(/\s+/g, "-");
+                      const cmd = JSON.stringify({ cmd: "SET_NET", ssid: cfgSsid, pass: cfgPass, broker: cfgHost, device_id: cleanDevId });
+                      localStorage.setItem("amcs_net_cfg", JSON.stringify({ cfgSsid, cfgPass, cfgHost, cfgDeviceId: cleanDevId }));
                       navigator.clipboard.writeText(cmd);
                       setCfgCopied("net");
                       setTimeout(() => setCfgCopied(null), 1500);
                     }}
-                    className={`rounded-none px-2 py-0.5 text-[11px] font-medium transition ${
-                      isLight ? "text-zinc-700 hover:bg-zinc-900/5" : "text-zinc-300 hover:bg-white/10"
-                    }`}
+                    className="rounded-lg px-3 py-1.5 text-sm font-medium text-zinc-300 transition hover:bg-white/10"
                   >
-                    {cfgCopied === "net" ? "Copied" : "Copy"}
+                    {cfgCopied === "net" ? t.copied : t.copy}
                   </button>
                 </div>
               </div>
-              <pre className={`overflow-x-auto p-2.5 font-mono text-[11px] ${isLight ? "bg-zinc-900/5" : "bg-black/50"}`}>
-                {JSON.stringify({ cmd: "SET_NET", ssid: cfgSsid, pass: cfgPass, broker: cfgHost })}
+              <pre className="overflow-x-auto rounded-lg bg-black/50 p-3.5 font-mono text-sm">
+                {JSON.stringify({ cmd: "SET_NET", ssid: cfgSsid, pass: cfgPass, broker: cfgHost, device_id: (cfgDeviceId || "ESP32-AMCS-01").replace(/\s+/g, "-") })}
               </pre>
             </div>
 
-            <div className={`space-y-2 border p-4 ${isLight ? "border-zinc-900/10" : "border-white/10"}`}>
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold">2. Remote Docker Server Launch</span>
+            <div className="space-y-3 rounded-xl border border-white/10 p-5">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-base font-semibold">2. Remote Docker Server Launch</span>
                 <button
                   type="button"
                   onClick={() => {
@@ -1013,21 +1064,19 @@ export default function HomePage() {
                     setCfgCopied("docker");
                     setTimeout(() => setCfgCopied(null), 1500);
                   }}
-                  className={`rounded-none px-2 py-0.5 text-[11px] font-medium transition ${
-                    isLight ? "text-zinc-700 hover:bg-zinc-900/5" : "text-zinc-300 hover:bg-white/10"
-                  }`}
+                  className="rounded-lg px-3 py-1.5 text-sm font-medium text-zinc-300 transition hover:bg-white/10"
                 >
-                  {cfgCopied === "docker" ? "Copied" : "Copy"}
+                  {cfgCopied === "docker" ? t.copied : t.copy}
                 </button>
               </div>
-              <pre className={`overflow-x-auto p-2.5 font-mono text-[11px] ${isLight ? "bg-zinc-900/5" : "bg-black/50"}`}>
+              <pre className="overflow-x-auto rounded-lg bg-black/50 p-3.5 font-mono text-sm">
                 docker run -d -p 3000:3000 -p 8000:8000 -v smartgarden-data:/app/data --name smartgarden-twin --restart always ghcr.io/sapiowo/brin-smartgarden:latest
               </pre>
             </div>
 
-            <div className={`space-y-1.5 border p-4 text-xs ${isLight ? "border-zinc-900/10" : "border-white/10"}`}>
-              <p className="font-semibold">3. Relay Wiring Verification Checklist</p>
-              <ul className={`list-inside list-disc space-y-1 text-[11px] ${isLight ? "text-zinc-700" : "text-zinc-300"}`}>
+            <div className="space-y-2 rounded-xl border border-white/10 p-5 text-sm">
+              <p className="text-base font-semibold">3. Relay Wiring Verification Checklist</p>
+              <ul className="list-inside list-disc space-y-1.5 text-sm text-zinc-300">
                 <li><code>COM1–COM3</code> bridged to external battery <code>+</code></li>
                 <li><code>NO1–NO3</code> wired to Kamoer pump <code>+</code> leads</li>
                 <li><code>NC1–NC3</code> &amp; Channel 4 left unused</li>
@@ -1036,6 +1085,34 @@ export default function HomePage() {
             </div>
           </div>
         </section>
+      )}
+
+      {/* Bottom-Left Penpot Clock & Date (Ubuntu Mono + MuseoModerno — always visible) */}
+      {activeView === "twin" && (
+        <div className="pointer-events-none fixed bottom-16 left-14 z-20 select-none text-white drop-shadow">
+          <p suppressHydrationWarning className="font-[family-name:var(--font-ubuntu-mono)] text-2xl text-white/90">
+            {clockNow
+              ? clockNow.toLocaleDateString(lang === "id" ? "id-ID" : "en-US", {
+                  weekday: "long",
+                  month: "long",
+                  day: "numeric",
+                })
+              : ""}
+          </p>
+          <p suppressHydrationWarning className="font-[family-name:var(--font-museo)] text-7xl font-normal tracking-tight tabular-nums md:text-8xl">
+            <span>{clockNow ? String(clockNow.getHours()).padStart(2, "0") : "--"}</span>
+            <span
+              className={
+                colonVisible
+                  ? "opacity-100 transition-none"
+                  : "opacity-0 transition-opacity duration-500"
+              }
+            >
+              :
+            </span>
+            <span>{clockNow ? String(clockNow.getMinutes()).padStart(2, "0") : "--"}</span>
+          </p>
+        </div>
       )}
 
       {/* Update Guide Modal */}

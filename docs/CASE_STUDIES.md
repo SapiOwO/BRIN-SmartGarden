@@ -27,10 +27,78 @@ tags:
 | **CS-10** | GHCR CI/CD on SHA-256 Repo & All-In-One Dockerfile | 2026-12-07 | Replaced `actions/checkout@v4` with `git clone` for SHA-256 compatibility and guarded `pgvector` in `db/init.sql` |
 | **CS-11** | Local-to-Docker PG18 + TimescaleDB + pgvector 1:1 Parity | 2026-12-07 | Pinned Node 22, Python 3.12, and PostgreSQL 18 + TimescaleDB 2.32.2 + pgvector 0.8.7 in `Dockerfile` and `docker-compose.yml` |
 | **CS-12** | 52px Sidebar, Historical Explorer & NVS Wi-Fi Provisioning | 2026-12-08 | Added 52px left sidebar (3D Twin / History + CSV Export / Hardware & Server Setup) and NVS `SET_NET` provisioning |
+| **CS-13** | Cozy Minimalist HUD (Gogh-Style) & EN/ID Localization | 2026-12-13 | Redesigned HUD with translucent black floating pills (`bg-black/65`), 44×44px circular left rail, bottom-left clock, bottom-center Serial/WS dock, and `EN`/`ID` toggle |
+| **CS-14** | 1:1 FluffyTree Shaders (`three@0.186`), Sky Parity & HUD Cleanup | 2026-12-14 | Ported `fluffytree-threejs` grass/canopy/opaque shaders with `three@0.186` 6-arg `getShadow()`, Perlin wind, `rawHexColor`, removed Light/Dark mode, and wired `EN`/`ID` HUD copy |
+| **CS-15** | MicroSD Edge Buffer (`DUMP_SD`), Module Health & Idempotent Sync | 2026-12-15 | Added `/queue.jsonl` microSD buffering (`SD_CS=13`), `DUMP_SD` replay, `D:Sys` module readiness (`ADS`/`RTC`/`SD`/`DHT`/`H2O`), idempotent `insert_telemetry()`, and `Sync SD Logs` UI |
+| **CS-16** | TFT `B:H2O`/`D:Sys` Cleanup, NVS `device_id` & Connection UX | 2026-12-15 | Persisted `dev_id` in NVS `"net"` with runtime Wi-Fi/MQTT activation, moved `WaterT` to `B:H2O`, decluttered `D:Sys` (`OK`/`-`), and added Device Selector + Setup Guide |
 
 ---
 
-## CS-12: 52px Sidebar, Historical Explorer & NVS Wi-Fi Provisioning
+## CS-16: TFT `B:H2O`/`D:Sys` Cleanup, NVS `device_id` & Connection UX
+### 1. What
+Added NVS `"net"` `dev_id` (`netDeviceId`) + runtime `wifiProvisioned` activation on `SET_NET` in `AMCS-DigitalTwin.ino`, moved `WaterT` to `B:H2O`, decluttered `D:Sys` to 5 non-overlapping lines (`OK`/`-`), and added `Device ID` space-sanitization, an `Active Device` selector, `Wi-Fi / WS` feedback toast, and a collapsible `How to Connect` guide in `src/app/page.tsx`.
+### 2. Who
+Edge Firmware & Frontend maintainers.
+### 3. When
+2026-12-15.
+### 4. Where
+`firmware/AMCS-DigitalTwin/AMCS-DigitalTwin.ino`, `src/app/page.tsx`.
+### 5. Why
+`D:Sys` wrapped/overlapped in vertical orientation, `SET_NET` lacked `device_id` persistence and runtime Wi-Fi activation when `WIFI_ENABLED` was `false`, and `Wi-Fi / WS` gave no feedback when the server was unreachable.
+### 6. How
+1. Saved `dev_id` in NVS `"net"`, dynamically built `topicTelem`/`topicCmd`/`topicStatus`, and triggered `WiFi.begin()` + `mqtt.setServer()` on `SET_NET`.
+2. Moved `WaterT` to `B:H2O` (`navTop - 11`) and simplified `D:Sys` to `Dev`, `WiFi`, `ADS/RTC/SD`, `DHT/H2O/Key`, and `Up`.
+3. Added `cfgDeviceId` space-to-`-` sanitization, `activeDeviceId` selector, `wsFeedback` toast, and collapsible `EN`/`ID` connection guide in `Setup`.
+
+---
+
+## CS-15: MicroSD Edge Buffer (`DUMP_SD`), Module Health & Idempotent Sync
+### 1. What
+Added a non-blocking microSD edge buffer (`/queue.jsonl` on `SD_CS = 13`), `DUMP_SD` serial replay command, live module health reporting (`ads`, `rtc`, `sd`, `dht`, `h2o`) on TFT `D:Sys` and telemetry JSON, idempotent `(device_id, time)` DB ingestion, and a `Sync SD Logs` button in `History` and `Setup`.
+### 2. Who
+Edge Firmware, Backend & Frontend maintainers.
+### 3. When
+2026-12-15.
+### 4. Where
+`firmware/AMCS-DigitalTwin/AMCS-DigitalTwin.ino`, `backend/services/timescaledb_service.py`, `backend/tests/test_backend.py`, `src/app/page.tsx`.
+### 5. Why
+Offline bench/field runs lose telemetry when the host is disconnected, and replaying SD logs twice must not duplicate TimescaleDB rows.
+### 6. How
+1. Pulled `TFT_CS` `HIGH` before `SD.begin(SD_CS)` on shared VSPI so TFT and microSD never collide, and appended 60 s JSONL frames to `/queue.jsonl`.
+2. Added `DUMP_SD` streaming with `esp_task_wdt_reset()` and `/queue.jsonl` cleanup upon completion.
+3. Added `_parse_recorded_at()` and `(device_id, time)` existence check in `insert_telemetry()` + `test_insert_telemetry_idempotent_on_ts`, and wired `Sync SD Logs` + `Modules` badges in `src/app/page.tsx`.
+
+---
+
+## CS-14: 1:1 FluffyTree Shaders (`three@0.186`), Sky Parity & HUD Cleanup
+### 1. What
+Matched `fluffytree-threejs/index.html` shaders, shadows, and sky/lighting 1:1 in `SceneViewer.tsx` on `three@0.186.1`, removed Light/Dark mode switching across `SceneViewer.tsx` and `page.tsx` (enforcing white HUD text on `#87CEEB` sky with `bg-black/65` floating pills), anchored the Telemetry card at `top-36 right-14`, wired `COPY[lang]` into Telemetry/History/Setup, and removed dead `.GLB`/pump-dispatch handlers.
+### 2. Who
+3D Graphics & Frontend maintainers.
+### 3. When
+2026-12-14.
+### 4. Where
+`src/components/SceneViewer.tsx`, `src/app/page.tsx`, `src/middleware.ts` (`blob:` in `connect-src`).
+### 5. Why
+`three@0.186.1` requires 6 arguments in `getShadow()` (adding `directionalLightShadows[0].shadowIntensity`) and enables `THREE.ColorManagement` by default, while extra tinted directional lights, `ContactShadows`, and missing opaque/grass shadow hooks washed out the stylized colors compared to `index.html`.
+### 6. How
+1. Used `rawHexColor()` for grass (`#009b00` → `#00ff4a`), canopy (`#001d33`, `healthScore`-driven `#21ff08`, `#8cff00`), and updated all 3 shader paths (`Landscape005_1` grass, `NOVA_COPA*` canopy with Perlin `cnoise` wind + `uTreeCenter` post-`<Center>` sync, and opaque meshes) with `three@0.186.1` 6-arg `getShadow()`.
+2. Locked lighting to `#87CEEB` background, `ambientLight` `1.5`, single `directionalLight` `1.5` (45°/60°), and `golden_gate_hills_1k.hdr` (`0.5`), preserving `0 FPS` idle `frameloop="demand"`.
+3. Removed `theme` / Light-Dark state in `page.tsx`, kept white text + `suppressHydrationWarning` clock, wired `COPY[lang]` into Telemetry/History/Setup, and deleted dead state/handlers.
+4. **Addendum (2026-12-15):** Added `<fogExp2 attach="fog" args={["#87CEEB", 0.045]} />`, `<hemisphereLight args={["#bae6fd", "#365314", 0.55]} />`, rear rim `<directionalLight position={[-4.5, 4.0, -5.0]} intensity={0.75} color="#fef08a" />`, and balanced `ambientLight` (`0.95`) + primary `directionalLight` (`1.45`) in `SceneViewer.tsx`.
+### 1. What
+Redesigned `src/app/page.tsx` into a cozy minimalist HUD inspired by *gogh*—using pure translucent black floating pills (`bg-black/65 backdrop-blur-md border border-white/15`), a 44×44px circular left icon rail, a bottom-left `Day, Month Date` + `HH:MM` clock, a bottom-center `Serial` / `Wi-Fi / WS` dock, and an `EN` / `ID` localization toggle.
+### 2. Who
+Frontend & UX maintainers.
+### 3. When
+2026-12-13.
+### 4. Where
+`src/app/page.tsx` (paired with `0 FPS` idle `DemandDriver` in `src/components/SceneViewer.tsx`).
+### 5. Why
+To eliminate visual clutter and cold slate/blue tints while keeping the 3D Digital Twin viewport calm, readable, and approachable in both English and Indonesian.
+### 6. How
+1. Added `COPY` (`en` / `id`) dictionary and `lang` state with a top-right `EN`/`ID` toggle.
+2. Replaced the left sidebar with `44×44px` `rounded-full` circular icon buttons (`Twin`, `History`, `Setup`) and added the bottom-left clock + bottom-center `Serial` / `Wi-Fi / WS` pill dock.
 ### 1. What
 Added a minimalist 52px left icon sidebar (`3D Digital Twin`, `Historical Telemetry & Logs`, `Hardware & Server Setup`), `GET /api/telemetry/export.csv` + `raw`/`1m`/`5m`/`1h`/`1d` history intervals, and NVS-persisted `SET_NET` Wi-Fi/MQTT provisioning in `firmware/AMCS-DigitalTwin.ino`.
 ### 2. Who
