@@ -84,6 +84,7 @@ All traffic is newline-delimited RFC 8259 JSON at `115200 bps`. The same frames 
 {"cmd":"PUMP","channel":2,"duration_ms":0}
 {"cmd":"STOP_ALL"}
 {"cmd":"DUMP_SD"}
+{"cmd":"SCAN_WIFI"}
 {"cmd":"SET_NET","ssid":"...","pass":"...","broker":"...","device_id":"ESP32-AMCS-01"}
 ```
 

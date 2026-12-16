@@ -355,3 +355,33 @@ def test_insert_telemetry_idempotent_on_ts(monkeypatch):
     assert ts_svc.insert_telemetry(frame) is True
     assert ts_svc.insert_telemetry(frame) is True
     assert len(inserted_rows) == 1
+
+
+def test_devices_list_and_delete(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from backend import app as app_mod
+
+    now = datetime.now(timezone.utc)
+    monkeypatch.setattr(
+        app_mod,
+        "list_devices",
+        lambda: [
+            {"device_id": "SAPI-AMCS", "last_seen": now.isoformat(), "age_seconds": 2.0, "online": True},
+            {
+                "device_id": "ESP32-AMCS-01",
+                "last_seen": (now - timedelta(minutes=10)).isoformat(),
+                "age_seconds": 600.0,
+                "online": False,
+            },
+        ],
+    )
+    res = client.get("/api/devices")
+    assert res.status_code == 200
+    items = {d["device_id"]: d for d in res.json()}
+    assert items["SAPI-AMCS"]["online"] is True
+    assert items["ESP32-AMCS-01"]["online"] is False
+
+    monkeypatch.setattr(app_mod, "delete_device", lambda dev_id: 5 if dev_id == "ESP32-AMCS-01" else 0)
+    del_res = client.delete("/api/devices/ESP32-AMCS-01")
+    assert del_res.status_code == 200
+    assert del_res.json()["deleted_rows"] == 5

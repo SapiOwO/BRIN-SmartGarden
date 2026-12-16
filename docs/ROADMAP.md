@@ -31,12 +31,12 @@ tags:
 
 ## Remaining Work
 ### Hardware
-- [ ] Flash `firmware/AMCS-DigitalTwin.ino` and run the first hardware-in-the-loop test (Web Serial → HUD → relay click, no pumps connected).
-- [ ] Solder `DS18B20` header and `4.0 kΩ` pull-up, then verify `water_temp` is no longer `null`.
+- [x] Flash `firmware/AMCS-DigitalTwin.ino` and run the first hardware-in-the-loop test (Web Serial → HUD → relay click, no pumps connected).
+- [x] Solder `DS18B20` header and `4.0 kΩ` pull-up, then verify `water_temp` is no longer `null`.
 - [ ] Move relay outputs from `USB Bench Mode (12V Rail Isolated)` to the live 12 V pump rail.
 - [ ] Optional `A2` turbidity sensor and 2-point pH recalibration against fresh buffers.
 - [ ] Optional ESP32 Wi-Fi + `PubSubClient` MQTT transport (`MQTT_ENABLED=true`).
-- [ ] **Generic Firmware & Web Serial Provisioning:** Keep firmware as a generic flash-once image and provision `Wi-Fi SSID`, `Wi-Fi Password`, `Hidden SSID` flag, `Server IP / Broker`, and `Device ID` on the fly over USB Serial into NVS `Preferences`.
+- [x] **Generic Firmware & Web Serial Provisioning:** Keep firmware as a generic flash-once image and provision `Wi-Fi SSID`, `Wi-Fi Password`, `Hidden SSID` flag, `Server IP / Broker`, and `Device ID` on the fly over USB Serial into NVS `Preferences`.
 
 ### Security & Encryption
 - [ ] **MQTTS (TLS `8883`) + Broker Auth:** Encrypt wireless ESP32 ↔ Mosquitto telemetry and pump commands over Wi-Fi.

@@ -10,43 +10,45 @@ import {
   Download,
   Eye,
   EyeOff,
-  Mail,
   RefreshCw,
+  Settings,
+  Trash2,
   Usb,
-  Wifi,
   Wrench,
   X,
 } from "lucide-react";
 import SceneViewer from "@/components/SceneViewer";
 
-const DEFAULT_ZOOM = 0.32;
+const DEFAULT_ZOOM = 0.45;
 
 const COPY = {
   en: {
-    live: "LIVE",
-    awaiting: "AWAITING",
+    online: "ONLINE",
+    offline: "OFFLINE",
     health: "Health",
     twin: "Twin",
     history: "History",
     setup: "Setup",
     actuators: "Actuators",
-    serial: "Serial",
-    serialOn: "Serial (On)",
-    ws: "Wi-Fi / WS",
-    wsOn: "Wi-Fi / WS (On)",
+    serial: "Serial (USB)",
+    serialOn: "Serial (USB On)",
+    ws: "Server / DB",
+    wsOn: "Server / DB (On)",
+    scanWifi: "Scan Wi-Fi",
+    scanningWifi: "Scanning...",
+    hiddenNetwork: "+ Hidden Network (Enter SSID manually)",
     historyTitle: "Historical Telemetry & Logs",
     historySub: "Stored PostgreSQL / TimescaleDB records",
-    pauseLog: "Pause Logging",
-    resumeLog: "Logging Paused (Resume)",
     exportCsv: "Export CSV",
     setupTitle: "Hardware & Server Setup",
     setupSub: "Configure ESP32 Wi-Fi / MQTT credentials over USB Serial or launch Docker.",
     sendEsp: "Send to ESP32 (USB)",
     sentEsp: "Sent to ESP32 NVS!",
     connectSerialFirst: "Connect Serial First",
-    syncSd: "Sync SD Logs",
-    syncingSd: "Syncing SD...",
+    syncSd: "Sync",
+    syncingSd: "Syncing...",
     syncedSd: "Synced",
+    lastSynced: "Last synced",
     modules: "Modules",
     guideTitle: "How to Connect (USB Serial vs. Wi-Fi / Server)",
     guideOptA: "Option A — USB Serial (Direct Laptop / Field Sync)",
@@ -57,30 +59,32 @@ const COPY = {
     copied: "Copied",
   },
   id: {
-    live: "AKTIF",
-    awaiting: "MENUNGGU",
+    online: "ONLINE",
+    offline: "OFFLINE",
     health: "Sehat",
     twin: "3D",
     history: "Riwayat",
     setup: "Atur",
     actuators: "Pompa",
-    serial: "Serial",
-    serialOn: "Serial (Aktif)",
-    ws: "Wi-Fi / WS",
-    wsOn: "Wi-Fi / WS (Aktif)",
+    serial: "Serial (USB)",
+    serialOn: "Serial (USB Aktif)",
+    ws: "Server / DB",
+    wsOn: "Server / DB (Aktif)",
+    scanWifi: "Pindai Wi-Fi",
+    scanningWifi: "Memindai...",
+    hiddenNetwork: "+ Jaringan Tersembunyi (Ketik SSID manual)",
     historyTitle: "Riwayat Telemetri & Log",
     historySub: "Data tersimpan di PostgreSQL / TimescaleDB",
-    pauseLog: "Jeda Rekam",
-    resumeLog: "Rekam Dijeda (Lanjut)",
     exportCsv: "Unduh CSV",
     setupTitle: "Pengaturan Alat & Server",
     setupSub: "Atur Wi-Fi / MQTT ESP32 lewat USB Serial atau jalankan server Docker.",
     sendEsp: "Kirim ke ESP32 (USB)",
     sentEsp: "Terkirim ke ESP32!",
     connectSerialFirst: "Hubungkan Serial Dulu",
-    syncSd: "Sinkronisasi SD",
-    syncingSd: "Menyinkronkan SD...",
+    syncSd: "Sinkronkan",
+    syncingSd: "Menyinkronkan...",
     syncedSd: "Tersinkron",
+    lastSynced: "Terakhir sinkron",
     modules: "Modul",
     guideTitle: "Cara Menghubungkan (USB Serial vs. Wi-Fi / Server)",
     guideOptA: "Opsi A — USB Serial (Langsung Laptop / Sinkronisasi Lapangan)",
@@ -103,6 +107,42 @@ interface TelemetryState {
   pump_2: number;
   pump_3: number;
 }
+
+const DEMO_TELEMETRY: Record<string, TelemetryState> = {
+  "DEMO-HEALTHY": {
+    air_temp: 25.4,
+    air_hum: 62,
+    light_pct: 78,
+    water_ph: 6.0,
+    water_tds: 650,
+    water_temp: 22.5,
+    pump_1: 0,
+    pump_2: 0,
+    pump_3: 0,
+  },
+  "DEMO-STRESSED": {
+    air_temp: 29.8,
+    air_hum: 44,
+    light_pct: 88,
+    water_ph: 7.2,
+    water_tds: 420,
+    water_temp: 28.5,
+    pump_1: 0,
+    pump_2: 1,
+    pump_3: 1,
+  },
+  "DEMO-CRITICAL": {
+    air_temp: 34.5,
+    air_hum: 28,
+    light_pct: 95,
+    water_ph: 8.4,
+    water_tds: 180,
+    water_temp: 32.0,
+    pump_1: 0,
+    pump_2: 1,
+    pump_3: 1,
+  },
+};
 
 const EMPTY_TELEMETRY: TelemetryState = {
   air_temp: null,
@@ -198,7 +238,12 @@ export default function HomePage() {
   const [zoom, setZoom] = useState<number>(DEFAULT_ZOOM);
   const [growthStage] = useState<number>(1);
   const [activeView, setActiveView] = useState<"twin" | "history" | "setup">("twin");
-  const [historyBucket, setHistoryBucket] = useState<"5m" | "10m" | "15m" | "30m" | "1h" | "1d" | "1w" | "1mo">("5m");
+  const [historyBucket, setHistoryBucket] = useState<"5m" | "10m" | "15m" | "30m" | "1h">("5m");
+  const [historyStartDate, setHistoryStartDate] = useState<string>("");
+  const [historyEndDate, setHistoryEndDate] = useState<string>("");
+  const [chartMetric, setChartMetric] = useState<"water_ph" | "water_tds" | "air_temp" | "air_hum" | "water_temp" | "light_pct" | null>(null);
+  const [chartZoomCount, setChartZoomCount] = useState<number | null>(null);
+  const [chartHoverIdx, setChartHoverIdx] = useState<number | null>(null);
   const lastDbIngestRef = useRef<number>(0);
   const [historyRows, setHistoryRows] = useState<Array<Record<string, unknown>>>([]);
   const [historyLoading, setHistoryLoading] = useState<boolean>(false);
@@ -206,10 +251,15 @@ export default function HomePage() {
   const [cfgPass, setCfgPass] = useState<string>("YOUR_WIFI_PASSWORD");
   const [cfgHost, setCfgHost] = useState<string>("192.168.1.100");
   const [cfgDeviceId, setCfgDeviceId] = useState<string>("ESP32-AMCS-01");
-  const [activeDeviceId, setActiveDeviceId] = useState<string>("ESP32-AMCS-01");
-  const [knownDevices, setKnownDevices] = useState<string[]>(["ESP32-AMCS-01"]);
+  const [activeDeviceId, setActiveDeviceId] = useState<string>("DEMO-HEALTHY");
+  const [knownDevices, setKnownDevices] = useState<string[]>(["DEMO-HEALTHY", "DEMO-STRESSED", "DEMO-CRITICAL"]);
+  const [deviceStatuses, setDeviceStatuses] = useState<Record<string, { last_seen: string | null; age_seconds: number; online: boolean }>>({});
+  const [lastPacketAt, setLastPacketAt] = useState<number | null>(null);
   const [wsFeedback, setWsFeedback] = useState<string | null>(null);
   const [guideOpen, setGuideOpen] = useState<boolean>(false);
+  const [scannedNetworks, setScannedNetworks] = useState<Array<{ ssid: string; rssi: number }>>([]);
+  const [wifiScanning, setWifiScanning] = useState<boolean>(false);
+  const [hiddenSsid, setHiddenSsid] = useState<boolean>(false);
   const [cfgCopied, setCfgCopied] = useState<string | null>(null);
 
   useEffect(() => {
@@ -231,22 +281,12 @@ export default function HomePage() {
   const [telemetry, setTelemetry] = useState<TelemetryState>(EMPTY_TELEMETRY);
   const [modulesStatus, setModulesStatus] = useState<Record<string, number> | null>(null);
   const [sdSyncStatus, setSdSyncStatus] = useState<string | null>(null);
+  const [sdSyncing, setSdSyncing] = useState<boolean>(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const sdSyncingRef = useRef<boolean>(false);
   const [hasSignal, setHasSignal] = useState<boolean>(false);
   const [wsConnected, setWsConnected] = useState<boolean>(false);
   const [serialConnected, setSerialConnected] = useState<boolean>(false);
-  const [loggingEnabled, setLoggingEnabled] = useState<boolean>(true);
-  const loggingEnabledRef = useRef<boolean>(true);
-  useEffect(() => {
-    queueMicrotask(() => {
-      if (localStorage.getItem("amcs_db_logging") === "false") {
-        setLoggingEnabled(false);
-      }
-    });
-  }, []);
-  useEffect(() => {
-    loggingEnabledRef.current = loggingEnabled;
-  }, [loggingEnabled]);
   const [updateChannel, setUpdateChannel] = useState<"stable" | "dev">("stable");
   const [updateInfo, setUpdateInfo] = useState<{
     channel?: "stable" | "dev";
@@ -283,9 +323,15 @@ export default function HomePage() {
   }, []);
 
 
+  const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+
   useEffect(() => {
-    const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-    fetch(`${apiBase}/api/telemetry/latest?device_id=ESP32-AMCS-01`)
+    if (DEMO_TELEMETRY[activeDeviceId]) {
+      setTelemetry(DEMO_TELEMETRY[activeDeviceId]);
+      setHasSignal(true);
+      return;
+    }
+    fetch(`${apiBase}/api/telemetry/latest?device_id=${encodeURIComponent(activeDeviceId)}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data && data.status !== "no_data") {
@@ -296,10 +342,9 @@ export default function HomePage() {
       .catch(() => {
         // Backend optional in standalone mode
       });
-  }, []);
+  }, [apiBase, activeDeviceId]);
 
   useEffect(() => {
-    const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
     fetch(`${apiBase}/api/system/check-update?channel=${updateChannel}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -310,7 +355,7 @@ export default function HomePage() {
       .catch(() => {
         // Fail silently when backend is offline in standalone Web Serial mode
       });
-  }, [updateChannel]);
+  }, [apiBase, updateChannel]);
 
   useEffect(() => {
     return () => {
@@ -340,6 +385,19 @@ export default function HomePage() {
       setWsConnected(true);
       setWsFeedback(`Connected (${activeDeviceId})`);
       setTimeout(() => setWsFeedback(null), 3000);
+      fetch(`${apiBase}/api/telemetry/latest?device_id=${encodeURIComponent(activeDeviceId)}`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data && data.status !== "no_data") {
+            if (typeof data.device_id === "string" && data.device_id.trim()) {
+              const devId = data.device_id.trim();
+              setKnownDevices((prev) => (prev.includes(devId) ? prev : [...prev, devId]));
+            }
+            setTelemetry((prev) => mergeTelemetry(prev, data));
+            setHasSignal(true);
+          }
+        })
+        .catch(() => {});
     };
     ws.onerror = () => {
       setWsFeedback("Server unreachable — check Setup");
@@ -418,8 +476,21 @@ export default function HomePage() {
           if (!line.trim().startsWith("{")) continue;
           try {
             const data = JSON.parse(line);
-            if (data && typeof data === "object" && data.ack === "DUMP_SD") {
+            if (data && typeof data === "object" && data.ack === "SCAN_WIFI") {
+              setWifiScanning(false);
+              if (Array.isArray(data.networks)) {
+                const nets = (data.networks as Array<{ ssid?: unknown; rssi?: unknown }>)
+                  .filter((n) => typeof n.ssid === "string" && n.ssid.length > 0)
+                  .map((n) => ({ ssid: String(n.ssid), rssi: Number(n.rssi ?? -99) }));
+                setScannedNetworks(nets);
+                if (nets.length > 0 && cfgSsid === "YOUR_WIFI_SSID") {
+                  setCfgSsid(nets[0].ssid);
+                }
+              }
+            } else if (data && typeof data === "object" && data.ack === "DUMP_SD") {
               sdSyncingRef.current = false;
+              setSdSyncing(false);
+              setLastSyncedAt(new Date().toLocaleTimeString());
               setSdSyncStatus(`${t.syncedSd} (${Number(data.count ?? 0)})`);
               setTimeout(() => setSdSyncStatus(null), 4000);
             } else if (data && typeof data === "object" && !("ack" in data)) {
@@ -432,8 +503,9 @@ export default function HomePage() {
               if (data.modules && typeof data.modules === "object") {
                 setModulesStatus(data.modules as Record<string, number>);
               }
+              setLastPacketAt(Date.now());
               setHasSignal(true);
-              if (sdSyncingRef.current || (loggingEnabledRef.current && Date.now() - lastDbIngestRef.current >= 60000)) {
+              if (sdSyncingRef.current || Date.now() - lastDbIngestRef.current >= 60000) {
                 if (!sdSyncingRef.current) lastDbIngestRef.current = Date.now();
                 fetch(`${apiBase}/api/telemetry/ingest`, {
                   method: "POST",
@@ -477,16 +549,163 @@ export default function HomePage() {
       return;
     }
     sdSyncingRef.current = true;
+    setSdSyncing(true);
     setSdSyncStatus(t.syncingSd);
     await serialWriterRef.current.write(new TextEncoder().encode('{"cmd":"DUMP_SD"}\n'));
   };
 
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+  const triggerWifiScan = async () => {
+    if (!serialWriterRef.current) {
+      await connectWebSerial();
+    }
+    if (!serialWriterRef.current) {
+      setWsFeedback(t.connectSerialFirst);
+      setTimeout(() => setWsFeedback(null), 2500);
+      return;
+    }
+    setWifiScanning(true);
+    await serialWriterRef.current.write(new TextEncoder().encode('{"cmd":"SCAN_WIFI"}\n'));
+  };
+
+  useEffect(() => {
+    const pollDevices = () => {
+      fetch(`${apiBase}/api/devices`)
+        .then((res) => (res.ok ? res.json() : []))
+        .then((list) => {
+          if (!Array.isArray(list)) return;
+          const nextMap: Record<string, { last_seen: string | null; age_seconds: number; online: boolean }> = {};
+          const ids: string[] = [];
+          for (const d of list) {
+            if (d && typeof d.device_id === "string") {
+              ids.push(d.device_id);
+              nextMap[d.device_id] = {
+                last_seen: d.last_seen ?? null,
+                age_seconds: Number(d.age_seconds ?? 9999),
+                online: Boolean(d.online),
+              };
+            }
+          }
+          setDeviceStatuses(nextMap);
+          if (ids.length > 0) {
+            setKnownDevices((prev) => Array.from(new Set([...prev, ...ids])));
+          }
+        })
+        .catch(() => {});
+    };
+    pollDevices();
+    const id = setInterval(pollDevices, 5000);
+    return () => clearInterval(id);
+  }, [apiBase]);
+
+  useEffect(() => {
+    if (wsRef.current) return;
+    const wsUrl = process.env.NEXT_PUBLIC_WS_URL || "ws://localhost:8000/ws/telemetry";
+    const ws = new WebSocket(wsUrl);
+    wsRef.current = ws;
+    ws.onopen = () => setWsConnected(true);
+    ws.onclose = () => {
+      if (wsRef.current === ws) wsRef.current = null;
+      setWsConnected(false);
+    };
+    ws.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        if (typeof data.device_id === "string" && data.device_id.trim()) {
+          const devId = data.device_id.trim();
+          setKnownDevices((prev) => (prev.includes(devId) ? prev : [...prev, devId]));
+          if (devId !== activeDeviceId) return;
+        }
+        setTelemetry((prev) => mergeTelemetry(prev, data));
+        if (data.modules && typeof data.modules === "object") {
+          setModulesStatus(data.modules as Record<string, number>);
+        }
+        setLastPacketAt(Date.now());
+        setHasSignal(true);
+      } catch {
+        // Ignore malformed frames
+      }
+    };
+    return () => {
+      ws.close();
+      if (wsRef.current === ws) wsRef.current = null;
+    };
+  }, [activeDeviceId]);
+
+  const activeDevStatus = deviceStatuses[activeDeviceId];
+  const isOnline =
+    Boolean(DEMO_TELEMETRY[activeDeviceId]) ||
+    serialConnected ||
+    (lastPacketAt !== null && Date.now() - lastPacketAt <= 20000) ||
+    Boolean(activeDevStatus?.online);
+
+  const deleteSelectedDevice = async () => {
+    if (DEMO_TELEMETRY[activeDeviceId]) return;
+    if (!window.confirm(`Remove offline device "${activeDeviceId}" from database?`)) return;
+    try {
+      await fetch(`${apiBase}/api/devices/${encodeURIComponent(activeDeviceId)}`, { method: "DELETE" });
+      const remaining = knownDevices.filter((id) => id !== activeDeviceId);
+      setKnownDevices(remaining);
+      setDeviceStatuses((prev) => {
+        const copy = { ...prev };
+        delete copy[activeDeviceId];
+        return copy;
+      });
+      setActiveDeviceId(remaining[0] ?? "DEMO-HEALTHY");
+    } catch {
+      // Ignore delete error
+    }
+  };
 
   useEffect(() => {
     if (activeView !== "history") return;
+    if (DEMO_TELEMETRY[activeDeviceId]) {
+      const base = DEMO_TELEMETRY[activeDeviceId];
+      const now = Date.now();
+      const stepMsMap = {
+        "5m": 5 * 60 * 1000,
+        "10m": 10 * 60 * 1000,
+        "15m": 15 * 60 * 1000,
+        "30m": 30 * 60 * 1000,
+        "1h": 60 * 60 * 1000,
+        "1d": 24 * 60 * 60 * 1000,
+        "1w": 7 * 24 * 60 * 60 * 1000,
+        "1mo": 30 * 24 * 60 * 60 * 1000,
+      } as const;
+      const stepMs = stepMsMap[historyBucket];
+      const startMs = historyStartDate ? new Date(`${historyStartDate}T00:00:00`).getTime() : null;
+      const endMs = historyEndDate ? new Date(`${historyEndDate}T23:59:59.999`).getTime() : null;
+      const demoRows = Array.from({ length: 8 }, (_, i) => {
+        const tsMs = now - i * stepMs;
+        const wave =
+          activeDeviceId === "DEMO-CRITICAL"
+            ? Math.cos(i * 1.1) * 1.4 - i * 0.15
+            : activeDeviceId === "DEMO-STRESSED"
+              ? Math.sin(i * 0.5 + 1.2) + i * 0.1
+              : Math.sin(i * 0.8);
+        return {
+          tsMs,
+          bucket: new Date(tsMs).toISOString(),
+          air_temp: Number(((base.air_temp ?? 25) + wave * 0.4).toFixed(1)),
+          air_hum: Number(((base.air_hum ?? 60) - wave * 1.5).toFixed(1)),
+          light_pct: Math.round((base.light_pct ?? 75) + wave * 3),
+          water_ph: Number(((base.water_ph ?? 6.0) + wave * 0.08).toFixed(2)),
+          water_tds: Math.round((base.water_tds ?? 600) + wave * 12),
+          water_temp: Number(((base.water_temp ?? 22) + wave * 0.2).toFixed(1)),
+        };
+      }).filter((r) => (startMs === null || r.tsMs >= startMs) && (endMs === null || r.tsMs <= endMs));
+      setHistoryRows(demoRows);
+      setHistoryLoading(false);
+      return;
+    }
     let cancelled = false;
-    fetch(`${apiBase}/api/telemetry/history?device_id=ESP32-AMCS-01&bucket=${historyBucket}&limit=100`)
+    const qs = new URLSearchParams({
+      device_id: activeDeviceId,
+      bucket: historyBucket,
+      limit: "100",
+    });
+    if (historyStartDate) qs.set("start_date", historyStartDate);
+    if (historyEndDate) qs.set("end_date", historyEndDate);
+    fetch(`${apiBase}/api/telemetry/history?${qs.toString()}`)
       .then((res) => (res.ok ? res.json() : []))
       .then((rows) => {
         if (!cancelled && Array.isArray(rows)) setHistoryRows(rows);
@@ -498,7 +717,7 @@ export default function HomePage() {
     return () => {
       cancelled = true;
     };
-  }, [activeView, historyBucket]);
+  }, [activeView, historyBucket, historyStartDate, historyEndDate, activeDeviceId, apiBase]);
 
   return (
     <main
@@ -527,8 +746,9 @@ export default function HomePage() {
       )}
 
       {/* Minimalist Cozy Left Circular Icon Rail (64x64px, 28px gap, Penpot left-14) */}
-      <nav
-        aria-label="Workspace Views"
+      {!updateModalOpen && (
+        <nav
+          aria-label="Workspace Views"
         className={`fixed top-1/2 left-14 z-30 flex -translate-y-1/2 flex-col items-start gap-7 bg-transparent transition-opacity duration-1000 ${
           hudVisible ? "opacity-100" : "pointer-events-none opacity-0"
         }`}
@@ -572,6 +792,7 @@ export default function HomePage() {
             );
           })}
         </nav>
+      )}
 
       {/* Full-screen 3D Viewport */}
       <div className="h-full w-full">
@@ -596,8 +817,11 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* Top-right Penpot pill bars + 64x64px HUD toggle */}
-      <div className="fixed top-16 right-14 z-20 flex items-center gap-4">
+      {/* Top-right Penpot pill bars + 64x64px Settings/Close toggle */}
+      {(activeView === "twin" || updateModalOpen) && (
+        <div className="fixed top-16 right-14 z-50 flex items-center gap-4">
+          {!updateModalOpen && (
+            <>
         <div
           className={`flex h-16 items-center gap-2 rounded-full border border-white/15 bg-black/65 p-2 text-zinc-200 shadow-xl backdrop-blur-md transition-opacity duration-1000 ${
             hudVisible ? "opacity-100" : "pointer-events-none opacity-0"
@@ -614,18 +838,6 @@ export default function HomePage() {
           >
             <Usb className="h-5 w-5" />
             <span>{serialConnected ? t.serialOn : t.serial}</span>
-          </button>
-          <button
-            type="button"
-            onClick={connectWebSocket}
-            className={`flex h-12 items-center gap-2 rounded-full px-4 text-xs font-medium transition ${
-              wsConnected
-                ? "bg-emerald-500/25 text-emerald-300"
-                : "text-zinc-200 hover:bg-white/10"
-            }`}
-          >
-            <Wifi className="h-5 w-5" />
-            <span>{wsConnected ? t.wsOn : t.ws}</span>
           </button>
           <button
             type="button"
@@ -679,23 +891,28 @@ export default function HomePage() {
               {lang.toUpperCase()}
             </button>
           </div>
+            </>
+          )}
 
         <button
           type="button"
-          onClick={() => setUpdateModalOpen(true)}
+          onClick={() => setUpdateModalOpen((v) => !v)}
           title="System Version & Update Check"
-          className={`relative flex h-16 w-16 items-center justify-center rounded-full border border-white/15 bg-black/65 text-zinc-200 shadow-xl backdrop-blur-md transition-all duration-1000 hover:border-white/30 hover:bg-black/80 ${
-            hudVisible ? "opacity-100" : "pointer-events-none opacity-0"
+          className={`relative flex h-16 w-16 items-center justify-center rounded-full border border-white/15 bg-black/65 text-zinc-200 shadow-xl backdrop-blur-md transition-all duration-300 hover:border-white/30 hover:bg-black/80 ${
+            hudVisible || updateModalOpen ? "opacity-100" : "pointer-events-none opacity-0"
           }`}
         >
-          <Mail className="h-5 w-5" />
-          {updateInfo?.update_available && (
+          <span className={`transition-transform duration-300 ${updateModalOpen ? "rotate-90 scale-110" : "rotate-0 scale-100"}`}>
+            {updateModalOpen ? <X className="h-5 w-5" /> : <Settings className="h-5 w-5" />}
+          </span>
+          {!updateModalOpen && updateInfo?.update_available && (
             <span className="absolute top-2.5 right-2.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
               1
             </span>
           )}
         </button>
       </div>
+      )}
 
       {/* WebSocket / Connection Feedback Toast */}
       {hudVisible && wsFeedback && (
@@ -704,15 +921,25 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* Collapsible Telemetry & Actuator HUD (anchored below top-right pill bar) */}
-      {hudVisible && telemetryOpen && (
-        <aside className="fixed top-36 right-14 z-20 w-72 rounded-2xl border border-white/15 bg-black/65 p-3.5 text-xs text-zinc-100 shadow-2xl backdrop-blur-md">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="font-semibold tracking-wide uppercase">
-              {hasSignal ? t.live : t.awaiting}
+      {/* Collapsible Telemetry & Actuator HUD (anchored below top-right pill bar, matched width) */}
+      {activeView === "twin" && hudVisible && telemetryOpen && !updateModalOpen && (
+        <aside className="fixed top-36 right-14 z-20 w-[430px] max-w-[calc(100vw-7rem)] rounded-2xl border border-white/15 bg-black/65 p-5 text-sm text-zinc-100 shadow-2xl backdrop-blur-md">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <span
+              className={`rounded-full px-3 py-1 text-xs font-semibold tracking-wide uppercase ${
+                isOnline
+                  ? "bg-emerald-500/20 text-emerald-300"
+                  : "bg-amber-500/20 text-amber-300"
+              }`}
+            >
+              {isOnline
+                ? t.online
+                : activeDevStatus?.last_seen
+                  ? `${t.offline} (${new Date(activeDevStatus.last_seen).toLocaleTimeString()})`
+                  : t.offline}
             </span>
             <span
-              className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
+              className={`rounded-full px-3 py-1 text-xs font-semibold ${
                 healthScore >= 80
                   ? "bg-emerald-500/20 text-emerald-300"
                   : healthScore >= 50
@@ -724,46 +951,74 @@ export default function HomePage() {
             </span>
           </div>
 
-          <div className="mb-2.5">
+          <div className="mb-3.5 flex items-center gap-2">
             <select
               value={activeDeviceId}
               onChange={(e) => setActiveDeviceId(e.target.value)}
               aria-label="Active Device"
-              className="w-full rounded-xl border border-white/15 bg-black/50 px-2.5 py-1 text-[11px] font-mono text-zinc-100 outline-none"
+              className="w-full rounded-xl border border-white/15 bg-black/50 px-3 py-1.5 text-xs font-mono text-zinc-100 outline-none"
             >
-              {Array.from(new Set([...knownDevices, cfgDeviceId || "ESP32-AMCS-01"])).map((id) => (
+              {knownDevices.map((id) => (
                 <option key={id} value={id} className="bg-zinc-900">
                   {id}
                 </option>
               ))}
             </select>
+            {!isOnline && (
+              <button
+                type="button"
+                onClick={deleteSelectedDevice}
+                title={`Remove offline device ${activeDeviceId}`}
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-zinc-400 transition hover:border-red-400/40 hover:bg-red-500/20 hover:text-red-300"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            )}
           </div>
 
-          <div className="grid grid-cols-2 gap-1.5 text-xs tabular-nums">
-            <div className="rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5">
-              Air: {telemetry.air_temp !== null ? `${telemetry.air_temp}°C` : "--"}
-            </div>
-            <div className="rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5">
-              RH: {telemetry.air_hum !== null ? `${telemetry.air_hum}%` : "--"}
-            </div>
-            <div className="rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5">
-              Light: {telemetry.light_pct !== null ? `${telemetry.light_pct}%` : "--"}
-            </div>
-            <div className="rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5">
-              H2O: {telemetry.water_temp !== null ? `${telemetry.water_temp}°C` : "--"}
-            </div>
-            <div className="rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5">
-              pH: {telemetry.water_ph !== null ? telemetry.water_ph.toFixed(2) : "--"}
-            </div>
-            <div className="rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5">
-              TDS: {telemetry.water_tds !== null ? `${telemetry.water_tds} ppm` : "--"}
-            </div>
+          <div className="grid grid-cols-3 gap-2.5 text-center tabular-nums">
+            {(
+              [
+                { label: "Air", val: telemetry.air_temp, display: telemetry.air_temp !== null ? `${telemetry.air_temp}°` : "--", max: 50, color: "#fb923c" },
+                { label: "RH", val: telemetry.air_hum, display: telemetry.air_hum !== null ? `${telemetry.air_hum}%` : "--", max: 100, color: "#38bdf8" },
+                { label: "Light", val: telemetry.light_pct, display: telemetry.light_pct !== null ? `${telemetry.light_pct}%` : "--", max: 100, color: "#facc15" },
+                { label: "H2O", val: telemetry.water_temp, display: telemetry.water_temp !== null ? `${telemetry.water_temp}°` : "--", max: 45, color: "#22d3ee" },
+                { label: "pH", val: telemetry.water_ph, display: telemetry.water_ph !== null ? telemetry.water_ph.toFixed(1) : "--", max: 14, color: "#4ade80" },
+                { label: "TDS", val: telemetry.water_tds, display: telemetry.water_tds !== null ? `${Math.round(telemetry.water_tds)}` : "--", max: 1500, color: "#c084fc" },
+              ] as const
+            ).map((g) => {
+              const pct = g.val !== null ? Math.max(0, Math.min(1, g.val / g.max)) : 0;
+              const r = 26;
+              const c = 2 * Math.PI * r;
+              return (
+                <div key={g.label} className="flex flex-col items-center rounded-xl border border-white/10 bg-white/5 py-3">
+                  <div className="relative flex h-16 w-16 items-center justify-center">
+                    <svg className="h-16 w-16 -rotate-90" viewBox="0 0 64 64">
+                      <circle cx="32" cy="32" r={r} fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="5" />
+                      <circle
+                        cx="32"
+                        cy="32"
+                        r={r}
+                        fill="none"
+                        stroke={g.color}
+                        strokeWidth="5"
+                        strokeLinecap="round"
+                        strokeDasharray={c}
+                        strokeDashoffset={c * (1 - pct)}
+                      />
+                    </svg>
+                    <span className="absolute text-sm font-semibold text-white">{g.display}</span>
+                  </div>
+                  <span className="mt-1.5 text-xs text-zinc-300">{g.label}</span>
+                </div>
+              );
+            })}
           </div>
 
           {/* Actuator Status */}
-          <div className="mt-3 border-t border-white/10 pt-2.5">
-            <div className="mb-1.5 text-[11px] font-medium">{t.actuators}</div>
-            <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+          <div className="mt-4 border-t border-white/10 pt-3">
+            <div className="mb-2 text-xs font-medium text-zinc-300">{t.actuators}</div>
+            <div className="grid grid-cols-3 gap-2 text-xs">
               {(
                 [
                   { id: "pump_1", label: "P1: pH+", active: telemetry.pump_1 === 1 },
@@ -798,10 +1053,10 @@ export default function HomePage() {
                       className={`rounded-full border px-2 py-0.5 font-medium uppercase ${
                         ok
                           ? "border-emerald-400/40 bg-emerald-500/20 text-emerald-300"
-                          : "border-white/10 bg-white/5 text-zinc-400"
+                          : "border-red-400/40 bg-red-500/15 text-red-300"
                       }`}
                     >
-                      {k}: {ok ? "OK" : "NO"}
+                      {k}: {ok ? "OK" : "ERR"}
                     </span>
                   );
                 })}
@@ -812,61 +1067,83 @@ export default function HomePage() {
       )}
       {/* View 2: Historical Telemetry & Logs */}
       {activeView === "history" && (
-        <section className="fixed inset-0 z-25 overflow-y-auto bg-black/80 p-6 pt-36 pr-14 pb-10 pl-36 text-zinc-100 backdrop-blur-md">
-          <div className="mx-auto max-w-5xl space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-4">
+        <section className="fixed inset-0 z-25 overflow-y-auto bg-black/80 p-6 pt-12 pr-14 pb-6 pl-36 text-zinc-100 backdrop-blur-md">
+          <div className="w-full space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-4 pr-24">
               <div>
                 <h1 className="font-[family-name:var(--font-ubuntu-mono)] text-3xl font-semibold md:text-4xl">{t.historyTitle}</h1>
                 <p className="mt-1 text-base text-zinc-300">
-                  {t.historySub} ({cfgDeviceId || "ESP32-AMCS-01"})
+                  {t.historySub}
+                  {lastSyncedAt && <span className="ml-2 text-xs text-zinc-400">· {t.lastSynced}: {lastSyncedAt}</span>}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
                 <select
+                  value={activeDeviceId}
+                  onChange={(e) => setActiveDeviceId(e.target.value)}
+                  aria-label="History Device"
+                  className="h-10 rounded-lg border border-white/15 bg-zinc-900 px-3.5 text-sm font-mono text-zinc-100 outline-none"
+                >
+                  {knownDevices.map((id) => (
+                    <option key={id} value={id}>
+                      {id}
+                    </option>
+                  ))}
+                </select>
+                <div className="flex h-10 items-center gap-1.5 rounded-lg border border-white/15 bg-zinc-900 px-3 text-sm text-zinc-100">
+                  <input
+                    type="date"
+                    value={historyStartDate}
+                    onChange={(e) => setHistoryStartDate(e.target.value)}
+                    aria-label="From Date"
+                    className="bg-transparent text-sm text-zinc-100 outline-none"
+                  />
+                  <span className="text-zinc-500">→</span>
+                  <input
+                    type="date"
+                    value={historyEndDate}
+                    onChange={(e) => setHistoryEndDate(e.target.value)}
+                    aria-label="To Date"
+                    className="bg-transparent text-sm text-zinc-100 outline-none"
+                  />
+                  {(historyStartDate || historyEndDate) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHistoryStartDate("");
+                        setHistoryEndDate("");
+                      }}
+                      title="Clear dates"
+                      className="ml-1 text-zinc-400 hover:text-white"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+                <select
                   value={historyBucket}
-                  onChange={(e) => setHistoryBucket(e.target.value as "5m" | "10m" | "15m" | "30m" | "1h" | "1d" | "1w" | "1mo")}
+                  onChange={(e) => setHistoryBucket(e.target.value as "5m" | "10m" | "15m" | "30m" | "1h")}
                   aria-label="Aggregation Interval"
-                  className="rounded-lg border border-white/15 bg-zinc-900 px-3.5 py-2 text-sm font-medium text-zinc-100 outline-none"
+                  className="h-10 rounded-lg border border-white/15 bg-zinc-900 px-3.5 text-sm font-medium text-zinc-100 outline-none"
                 >
                   <option value="5m">Every 5 Minutes</option>
                   <option value="10m">Every 10 Minutes</option>
                   <option value="15m">Every 15 Minutes</option>
                   <option value="30m">Every 30 Minutes</option>
                   <option value="1h">Every 1 Hour</option>
-                  <option value="1d">Every 1 Day</option>
-                  <option value="1w">Every 1 Week</option>
-                  <option value="1mo">Every 1 Month</option>
                 </select>
                 <button
                   type="button"
-                  onClick={() => {
-                    if (loggingEnabled) {
-                      if (!window.confirm("Are you sure you want to pause database logging?")) return;
-                      setLoggingEnabled(false);
-                      localStorage.setItem("amcs_db_logging", "false");
-                    } else {
-                      setLoggingEnabled(true);
-                      localStorage.setItem("amcs_db_logging", "true");
-                    }
-                  }}
-                  className={`rounded-lg border px-3.5 py-2 text-sm font-medium transition ${
-                    loggingEnabled
-                      ? "border-white/15 bg-white/5 text-zinc-200 hover:bg-white/10"
-                      : "border-amber-400/40 bg-amber-500/20 text-amber-300"
-                  }`}
-                >
-                  {loggingEnabled ? t.pauseLog : t.resumeLog}
-                </button>
-                <button
-                  type="button"
                   onClick={triggerSdSync}
-                  className="rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-2 text-sm font-medium text-emerald-200 transition hover:bg-emerald-500/25"
+                  disabled={sdSyncing}
+                  className="flex h-10 items-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-3.5 text-sm font-medium text-zinc-100 transition hover:bg-white/20 disabled:opacity-60"
                 >
-                  {sdSyncStatus ?? t.syncSd}
+                  <RefreshCw className={`h-4 w-4 ${sdSyncing ? "animate-spin" : ""}`} />
+                  <span>{sdSyncStatus ?? t.syncSd}</span>
                 </button>
                 <a
-                  href={`${apiBase}/api/telemetry/export.csv?device_id=ESP32-AMCS-01&bucket=${historyBucket}&limit=500`}
-                  className="flex items-center gap-2 rounded-lg border border-white/15 bg-white px-4 py-2 text-sm font-medium text-zinc-900 transition hover:bg-zinc-200"
+                  href={`${apiBase}/api/telemetry/export.csv?device_id=${encodeURIComponent(activeDeviceId)}&bucket=${historyBucket}&limit=500${historyStartDate ? `&start_date=${historyStartDate}` : ""}${historyEndDate ? `&end_date=${historyEndDate}` : ""}`}
+                  className="flex h-10 items-center gap-2 rounded-lg border border-white/15 bg-white px-4 text-sm font-medium text-zinc-900 transition hover:bg-zinc-200"
                 >
                   <Download className="h-4 w-4" />
                   <span>{t.exportCsv}</span>
@@ -874,17 +1151,199 @@ export default function HomePage() {
               </div>
             </div>
 
+            <div
+              className="rounded-xl border border-white/10 bg-white/5 p-4"
+              onWheel={(e) => {
+                if (historyRows.length < 3) return;
+                e.preventDefault();
+                const current = chartZoomCount ?? historyRows.length;
+                const next = e.deltaY < 0 ? Math.max(3, current - 2) : Math.min(historyRows.length, current + 2);
+                setChartZoomCount(next >= historyRows.length ? null : next);
+              }}
+            >
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-sm font-semibold text-zinc-200">
+                  Trend Chart —{" "}
+                  <span className="text-zinc-400">
+                    {chartMetric
+                      ? {
+                          air_temp: "Air (°C)",
+                          air_hum: "RH (%)",
+                          light_pct: "Light (%)",
+                          water_ph: "Water pH",
+                          water_tds: "TDS (ppm)",
+                          water_temp: "H2O (°C)",
+                        }[chartMetric]
+                      : "All Metrics (Normalized)"}
+                  </span>
+                </span>
+                <span className="text-xs text-zinc-400">
+                  {chartZoomCount ? `Zoom: ${chartZoomCount}/${historyRows.length} · ` : ""}
+                  Click column to isolate · Scroll to zoom
+                </span>
+              </div>
+              {(() => {
+                const orderedAll = [...historyRows].reverse();
+                const ordered = chartZoomCount ? orderedAll.slice(-chartZoomCount) : orderedAll;
+                if (ordered.length < 2) {
+                  return <p className="py-6 text-center text-xs text-zinc-400">Need at least 2 records to plot trend.</p>;
+                }
+                const seriesMeta = [
+                  { key: "air_temp", label: "Air", color: "#fb923c", domainMax: 50 },
+                  { key: "air_hum", label: "RH", color: "#38bdf8", domainMax: 100 },
+                  { key: "light_pct", label: "Light", color: "#facc15", domainMax: 100 },
+                  { key: "water_ph", label: "pH", color: "#4ade80", domainMax: 14 },
+                  { key: "water_tds", label: "TDS", color: "#c084fc", domainMax: 1500 },
+                  { key: "water_temp", label: "H2O", color: "#22d3ee", domainMax: 45 },
+                ] as const;
+                const activeSeries = chartMetric ? seriesMeta.filter((s) => s.key === chartMetric) : seriesMeta;
+                const fmtTime = (b: unknown) =>
+                  b ? new Date(String(b)).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }) : "";
+
+                const steps = [0, 0.25, 0.5, 0.75, 1];
+                const minVal = 0;
+                const maxVal = chartMetric ? activeSeries[0].domainMax : 100;
+                const valSpan = maxVal - minVal;
+
+                return (
+                  <div className="relative">
+                    <svg
+                      viewBox="0 0 1200 360"
+                      preserveAspectRatio="none"
+                      className="h-[380px] w-full overflow-visible"
+                      onMouseMove={(e) => {
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const relX = Math.max(0, Math.min(1, (e.clientX - rect.left - (38 / 1200) * rect.width) / ((1160 / 1200) * rect.width)));
+                        setChartHoverIdx(Math.round(relX * (ordered.length - 1)));
+                      }}
+                      onMouseLeave={() => setChartHoverIdx(null)}
+                    >
+                      {steps.map((t) => {
+                        const y = 320 - t * 295;
+                        const label = chartMetric
+                          ? (minVal + t * valSpan).toFixed(chartMetric === "water_ph" ? 1 : 0)
+                          : `${Math.round(t * 100)}%`;
+                        return (
+                          <g key={t}>
+                            <line x1="38" y1={y} x2="1198" y2={y} stroke="rgba(255,255,255,0.08)" strokeDasharray="4 4" />
+                            <text x="0" y={y + 4} fill="#a1a1aa" fontSize="12">{label}</text>
+                          </g>
+                        );
+                      })}
+                      {ordered.map((r, i) => {
+                        const x = 38 + (i / (ordered.length - 1)) * 1160;
+                        const anchor = i === 0 ? "start" : i === ordered.length - 1 ? "end" : "middle";
+                        return (
+                          <text key={i} x={x} y="350" fill="#a1a1aa" fontSize="12" textAnchor={anchor}>
+                            {fmtTime(r.bucket)}
+                          </text>
+                        );
+                      })}
+                      {chartHoverIdx !== null && ordered[chartHoverIdx] && (
+                        <line
+                          x1={38 + (chartHoverIdx / (ordered.length - 1)) * 1160}
+                          y1="25"
+                          x2={38 + (chartHoverIdx / (ordered.length - 1)) * 1160}
+                          y2="320"
+                          stroke="rgba(255,255,255,0.35)"
+                          strokeDasharray="4 4"
+                        />
+                      )}
+                      {activeSeries.map((s) => {
+                        const vals = ordered.map((r) => Number(r[s.key])).filter((v) => Number.isFinite(v));
+                        if (vals.length < 2) return null;
+                        const coords = ordered
+                          .map((r, i) => {
+                            const v = Number(r[s.key]);
+                            if (!Number.isFinite(v)) return null;
+                            const clamped = Math.max(0, Math.min(1, v / s.domainMax));
+                            return {
+                              x: 38 + (i / (ordered.length - 1)) * 1160,
+                              y: 320 - clamped * 295,
+                            };
+                          })
+                          .filter((c): c is { x: number; y: number } => c !== null);
+                        const poly = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
+                        const area = `${coords[0].x.toFixed(1)},320 ${poly} ${coords[coords.length - 1].x.toFixed(1)},320`;
+                        return (
+                          <g key={s.key}>
+                            <polygon points={area} fill={s.color} fillOpacity={chartMetric ? 0.14 : 0.04} />
+                            <polyline
+                              fill="none"
+                              stroke={s.color}
+                              strokeWidth={chartMetric ? "2.5" : "2"}
+                              vectorEffect="non-scaling-stroke"
+                              strokeLinejoin="round"
+                              points={poly}
+                              opacity={chartMetric ? 1 : 0.9}
+                            />
+                          </g>
+                        );
+                      })}
+                    </svg>
+                    {chartHoverIdx !== null && ordered[chartHoverIdx] && (
+                      <div
+                        className="pointer-events-none absolute top-2 z-10 rounded-xl border border-white/15 bg-black/85 px-3 py-2 text-xs text-zinc-100 shadow-xl backdrop-blur-md"
+                        style={{
+                          left: `${((38 + (chartHoverIdx / (ordered.length - 1)) * 1160) / 1200) * 100}%`,
+                          transform: chartHoverIdx >= ordered.length / 2 ? "translateX(calc(-100% - 8px))" : "translateX(8px)",
+                        }}
+                      >
+                        <div className="mb-1 font-mono text-[11px] text-zinc-400">
+                          {fmtTime(ordered[chartHoverIdx].bucket)}
+                        </div>
+                        <div className="space-y-0.5 tabular-nums">
+                          {activeSeries.map((s) => {
+                            const raw = ordered[chartHoverIdx]?.[s.key];
+                            const val =
+                              raw != null
+                                ? s.key === "water_ph"
+                                  ? Number(raw).toFixed(2)
+                                  : s.key === "water_tds" || s.key === "light_pct"
+                                    ? Math.round(Number(raw))
+                                    : Number(raw).toFixed(1)
+                                : "--";
+                            return (
+                              <div key={s.key} className="flex items-center gap-2">
+                                <span className="h-2 w-2 rounded-full" style={{ backgroundColor: s.color }} />
+                                <span className="text-zinc-300">{s.label}:</span>
+                                <span className="font-semibold text-white">{val}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
+
             <div className="overflow-x-auto rounded-xl border border-white/10">
               <table className="w-full text-left text-sm tabular-nums">
                 <thead className="bg-white/5 text-zinc-300">
                   <tr>
                     <th className="px-4 py-3">Timestamp</th>
-                    <th className="px-4 py-3">Air (°C)</th>
-                    <th className="px-4 py-3">RH (%)</th>
-                    <th className="px-4 py-3">Light (%)</th>
-                    <th className="px-4 py-3">pH</th>
-                    <th className="px-4 py-3">TDS (ppm)</th>
-                    <th className="px-4 py-3">H2O (°C)</th>
+                    {(
+                      [
+                        { key: "air_temp", label: "Air (°C)" },
+                        { key: "air_hum", label: "RH (%)" },
+                        { key: "light_pct", label: "Light (%)" },
+                        { key: "water_ph", label: "pH" },
+                        { key: "water_tds", label: "TDS (ppm)" },
+                        { key: "water_temp", label: "H2O (°C)" },
+                      ] as const
+                    ).map((col) => (
+                      <th
+                        key={col.key}
+                        onClick={() => setChartMetric((prev) => (prev === col.key ? null : col.key))}
+                        className={`cursor-pointer px-4 py-3 transition hover:bg-white/10 ${
+                          chartMetric === col.key ? "bg-white/10 text-white" : ""
+                        }`}
+                      >
+                        {col.label}
+                      </th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/10">
@@ -904,14 +1363,14 @@ export default function HomePage() {
                     historyRows.map((row, idx) => (
                       <tr key={idx}>
                         <td className="px-4 py-2.5 font-mono text-sm">
-                          {row.bucket ? new Date(String(row.bucket)).toLocaleString() : "—"}
+                          {row.bucket ? new Date(String(row.bucket)).toLocaleString([], { hour12: false }) : "—"}
                         </td>
-                        <td className="px-4 py-2.5">{row.air_temp != null ? Number(row.air_temp).toFixed(1) : "--"}</td>
-                        <td className="px-4 py-2.5">{row.air_hum != null ? Number(row.air_hum).toFixed(1) : "--"}</td>
-                        <td className="px-4 py-2.5">{row.light_pct != null ? Math.round(Number(row.light_pct)) : "--"}</td>
-                        <td className="px-4 py-2.5">{row.water_ph != null ? Number(row.water_ph).toFixed(2) : "--"}</td>
-                        <td className="px-4 py-2.5">{row.water_tds != null ? Math.round(Number(row.water_tds)) : "--"}</td>
-                        <td className="px-4 py-2.5">{row.water_temp != null ? Number(row.water_temp).toFixed(1) : "--"}</td>
+                        <td className={`px-4 py-2.5 ${chartMetric === "air_temp" ? "bg-white/[0.04]" : ""}`}>{row.air_temp != null ? Number(row.air_temp).toFixed(1) : "--"}</td>
+                        <td className={`px-4 py-2.5 ${chartMetric === "air_hum" ? "bg-white/[0.04]" : ""}`}>{row.air_hum != null ? Number(row.air_hum).toFixed(1) : "--"}</td>
+                        <td className={`px-4 py-2.5 ${chartMetric === "light_pct" ? "bg-white/[0.04]" : ""}`}>{row.light_pct != null ? Math.round(Number(row.light_pct)) : "--"}</td>
+                        <td className={`px-4 py-2.5 ${chartMetric === "water_ph" ? "bg-white/[0.04]" : ""}`}>{row.water_ph != null ? Number(row.water_ph).toFixed(2) : "--"}</td>
+                        <td className={`px-4 py-2.5 ${chartMetric === "water_tds" ? "bg-white/[0.04]" : ""}`}>{row.water_tds != null ? Math.round(Number(row.water_tds)) : "--"}</td>
+                        <td className={`px-4 py-2.5 ${chartMetric === "water_temp" ? "bg-white/[0.04]" : ""}`}>{row.water_temp != null ? Number(row.water_temp).toFixed(1) : "--"}</td>
                       </tr>
                     ))
                   )}
@@ -924,8 +1383,8 @@ export default function HomePage() {
 
       {/* View 3: Hardware & Server Setup */}
       {activeView === "setup" && (
-        <section className="fixed inset-0 z-25 overflow-y-auto bg-black/80 p-6 pt-36 pr-14 pb-10 pl-36 text-zinc-100 backdrop-blur-md">
-          <div className="mx-auto max-w-4xl space-y-6">
+        <section className="fixed inset-0 z-25 overflow-y-auto bg-black/80 p-6 pt-12 pr-14 pb-6 pl-36 text-zinc-100 backdrop-blur-md">
+          <div className="w-full space-y-6">
             <div>
               <h1 className="font-[family-name:var(--font-ubuntu-mono)] text-3xl font-semibold md:text-4xl">{t.setupTitle}</h1>
               <p className="mt-1 text-base text-zinc-300">
@@ -933,15 +1392,44 @@ export default function HomePage() {
               </p>
             </div>
 
-            <div className="grid gap-4 rounded-xl border border-white/10 bg-white/5 p-5 sm:grid-cols-2">
+            <div className="grid items-start gap-4 rounded-xl border border-white/10 bg-white/5 p-5 sm:grid-cols-2">
               <label className="space-y-1.5 text-sm">
-                <span className="font-medium">Wi-Fi SSID</span>
-                <input
-                  type="text"
-                  value={cfgSsid}
-                  onChange={(e) => setCfgSsid(e.target.value)}
-                  className="w-full rounded-lg border border-white/15 bg-zinc-900 px-3.5 py-2 text-sm outline-none"
-                />
+                <span className="font-medium">Wi-Fi Network</span>
+                <div>
+                  <select
+                    value={hiddenSsid ? "__HIDDEN__" : cfgSsid}
+                    onChange={(e) => {
+                      if (e.target.value === "__HIDDEN__") {
+                        setHiddenSsid(true);
+                      } else {
+                        setHiddenSsid(false);
+                        setCfgSsid(e.target.value);
+                      }
+                    }}
+                    className={`w-full border border-white/15 bg-zinc-900 px-3.5 py-2 text-sm outline-none ${
+                      hiddenSsid ? "rounded-t-lg border-b-white/10" : "rounded-lg"
+                    }`}
+                  >
+                    {scannedNetworks.map((n) => (
+                      <option key={n.ssid} value={n.ssid}>
+                        {n.ssid} ({n.rssi} dBm)
+                      </option>
+                    ))}
+                    {!scannedNetworks.some((n) => n.ssid === cfgSsid) && cfgSsid && (
+                      <option value={cfgSsid}>{cfgSsid}</option>
+                    )}
+                    <option value="__HIDDEN__">{t.hiddenNetwork}</option>
+                  </select>
+                  {hiddenSsid && (
+                    <input
+                      type="text"
+                      value={cfgSsid}
+                      onChange={(e) => setCfgSsid(e.target.value)}
+                      placeholder="Enter hidden SSID..."
+                      className="w-full rounded-b-lg border border-t-0 border-white/15 bg-zinc-900/90 px-3.5 py-2 text-sm outline-none"
+                    />
+                  )}
+                </div>
               </label>
               <label className="space-y-1.5 text-sm">
                 <span className="font-medium">Wi-Fi Password</span>
@@ -999,13 +1487,6 @@ export default function HomePage() {
               <div className="flex items-center justify-between gap-3">
                 <span className="text-base font-semibold">1. USB Serial Provisioning Command (No Reflash)</span>
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={triggerSdSync}
-                    className="rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-1.5 text-sm font-medium text-emerald-200 transition hover:bg-emerald-500/25"
-                  >
-                    {sdSyncStatus ?? t.syncSd}
-                  </button>
                   <button
                     type="button"
                     onClick={async () => {
@@ -1087,8 +1568,8 @@ export default function HomePage() {
         </section>
       )}
 
-      {/* Bottom-Left Penpot Clock & Date (Ubuntu Mono + MuseoModerno — always visible) */}
-      {activeView === "twin" && (
+      {/* Bottom-Left Penpot Clock & Date (Ubuntu Mono + MuseoModerno — always visible in Twin) */}
+      {activeView === "twin" && !updateModalOpen && (
         <div className="pointer-events-none fixed bottom-16 left-14 z-20 select-none text-white drop-shadow">
           <p suppressHydrationWarning className="font-[family-name:var(--font-ubuntu-mono)] text-2xl text-white/90">
             {clockNow
@@ -1115,32 +1596,35 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* Update Guide Modal */}
+      {/* System Version & Docker Upgrade (matches History / Setup full-screen layout) */}
       {updateModalOpen && updateInfo && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-none border border-white/15 bg-zinc-950 p-5 text-zinc-200 shadow-2xl">
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-sm font-semibold">System Version & Docker Upgrade</h2>
-              <div className="flex items-center gap-2">
+        <section className="fixed inset-0 z-40 overflow-y-auto bg-black/80 p-6 pt-12 pr-14 pb-6 pl-36 text-zinc-100 backdrop-blur-md">
+          <div className="w-full space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-4 pr-24">
+              <div>
+                <h2 className="font-[family-name:var(--font-ubuntu-mono)] text-3xl font-semibold md:text-4xl">System Version & Docker Upgrade</h2>
+                <p className="mt-1 text-base text-zinc-300">
+                  Current:{" "}
+                  <span className="font-mono text-zinc-100">
+                    {updateInfo.current_channel ?? "stable"} (v{updateInfo.current_version})
+                  </span>
+                  {" · "}
+                  Commit: <span className="font-mono text-zinc-100">{updateInfo.current_sha ?? "local"}</span>
+                </p>
+              </div>
+              <div className="flex items-center gap-2.5">
                 <select
                   value={updateChannel}
                   onChange={(e) => setUpdateChannel(e.target.value as "stable" | "dev")}
                   aria-label="Update Channel"
-                  className="rounded-none border border-white/15 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-200 outline-none focus:border-emerald-400"
+                  className="rounded-lg border border-white/15 bg-zinc-900 px-3.5 py-2 text-sm text-zinc-100 outline-none focus:border-emerald-400"
                 >
                   <option value="stable">Stable (Releases)</option>
                   <option value="dev">Dev (Branch)</option>
                 </select>
-                <button
-                  type="button"
-                  onClick={() => setUpdateModalOpen(false)}
-                  className="rounded-none p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
-                >
-                  <X className="h-4 w-4" />
-                </button>
               </div>
             </div>
-            <div className="mb-3 space-y-1.5 text-xs text-zinc-400">
+            <div className="space-y-2 rounded-xl border border-white/10 bg-white/5 p-5 text-sm text-zinc-300">
               <p>
                 Current:{" "}
                 <span className="font-mono text-zinc-200">
@@ -1184,43 +1668,46 @@ export default function HomePage() {
                     </p>
                   )}
                   {updateInfo.release_notes && (
-                    <pre className="mt-2 max-h-36 overflow-y-auto whitespace-pre-wrap rounded-none border border-white/10 bg-black/40 p-2.5 font-sans text-[11px] leading-relaxed text-zinc-300">
+                    <pre className="mt-3 max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg border border-white/10 bg-black/50 p-3.5 font-sans text-sm leading-relaxed text-zinc-300">
                       {updateInfo.release_notes}
                     </pre>
                   )}
                 </>
               )}
             </div>
-            <div className="relative rounded-none border border-white/10 bg-black/60 p-3 font-mono text-[11px] leading-relaxed text-zinc-300">
-              <button
-                type="button"
-                onClick={() => {
-                  const tag = updateChannel === "dev" ? "dev" : "latest";
-                  const name = updateChannel === "dev" ? "smartgarden-twin-dev" : "smartgarden-twin";
-                  navigator.clipboard.writeText(
-                    [
-                      `docker pull ghcr.io/sapiowo/brin-smartgarden:${tag}`,
-                      `docker stop ${name}`,
-                      `docker rm ${name}`,
-                      `docker run -d -p 3000:3000 -p 8000:8000 -v smartgarden-data:/app/data --name ${name} --restart always ghcr.io/sapiowo/brin-smartgarden:${tag}`,
-                    ].join("\n")
-                  );
-                  setCopiedUpgrade(true);
-                  setTimeout(() => setCopiedUpgrade(false), 2000);
-                }}
-                className="absolute top-2 right-2 flex items-center gap-1 rounded-none bg-white/10 px-2 py-1 text-[10px] hover:bg-white/20"
-              >
-                {copiedUpgrade ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-                <span>{copiedUpgrade ? "Copied" : "Copy"}</span>
-              </button>
-              <pre className="overflow-x-auto pr-14">
+            <div className="space-y-3 rounded-xl border border-white/10 p-5">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-base font-semibold">Docker Upgrade Command</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const tag = updateChannel === "dev" ? "dev" : "latest";
+                    const name = updateChannel === "dev" ? "smartgarden-twin-dev" : "smartgarden-twin";
+                    navigator.clipboard.writeText(
+                      [
+                        `docker pull ghcr.io/sapiowo/brin-smartgarden:${tag}`,
+                        `docker stop ${name}`,
+                        `docker rm ${name}`,
+                        `docker run -d -p 3000:3000 -p 8000:8000 -v smartgarden-data:/app/data --name ${name} --restart always ghcr.io/sapiowo/brin-smartgarden:${tag}`,
+                      ].join("\n")
+                    );
+                    setCopiedUpgrade(true);
+                    setTimeout(() => setCopiedUpgrade(false), 2000);
+                  }}
+                  className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-zinc-300 transition hover:bg-white/10"
+                >
+                  {copiedUpgrade ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
+                  <span>{copiedUpgrade ? "Copied" : "Copy"}</span>
+                </button>
+              </div>
+              <pre className="overflow-x-auto rounded-lg bg-black/50 p-3.5 font-mono text-sm leading-relaxed text-zinc-200">
                 {updateChannel === "dev"
                   ? `docker pull ghcr.io/sapiowo/brin-smartgarden:dev\ndocker stop smartgarden-twin-dev\ndocker rm smartgarden-twin-dev\ndocker run -d -p 3000:3000 -p 8000:8000 -v smartgarden-data:/app/data --name smartgarden-twin-dev --restart always ghcr.io/sapiowo/brin-smartgarden:dev`
                   : `docker pull ghcr.io/sapiowo/brin-smartgarden:latest\ndocker stop smartgarden-twin\ndocker rm smartgarden-twin\ndocker run -d -p 3000:3000 -p 8000:8000 -v smartgarden-data:/app/data --name smartgarden-twin --restart always ghcr.io/sapiowo/brin-smartgarden:latest`}
               </pre>
             </div>
           </div>
-        </div>
+        </section>
       )}
     </main>
   );

@@ -99,6 +99,7 @@ char lastKey = 'N', lastRawDetected = '-';
 uint8_t detectedKeypadAddr = 0x00;
 bool adsReady = false, keypadReady = false, rtcReady = false;
 bool sdReady = false, dhtReady = false, h2oReady = false;
+bool lastWifiConnected = false;
 uint8_t i2cFailCount = 0;
 
 uint8_t rotationMode = 1;
@@ -216,6 +217,33 @@ void handleCommand(String line) {
     stopAllPumps();
     if (activePage == 'C') updatePageValues();
     Serial.println("{\"ack\":\"STOP_ALL\",\"relays\":[0,0,0,0]}");
+    return;
+  }
+
+  if (line.indexOf("SCAN_WIFI") >= 0) {
+    WiFi.mode(WIFI_STA);
+    int n = WiFi.scanNetworks();
+    esp_task_wdt_reset();
+    String out = "{\"ack\":\"SCAN_WIFI\",\"networks\":[";
+    bool first = true;
+    for (int i = 0; i < n; i++) {
+      esp_task_wdt_reset();
+      String s = WiFi.SSID(i);
+      if (s.length() == 0) continue;
+      bool dup = false;
+      for (int j = 0; j < i; j++) {
+        if (WiFi.SSID(j) == s) { dup = true; break; }
+      }
+      if (dup) continue;
+      s.replace("\\", "\\\\");
+      s.replace("\"", "\\\"");
+      if (!first) out += ",";
+      out += "{\"ssid\":\"" + s + "\",\"rssi\":" + String(WiFi.RSSI(i)) + "}";
+      first = false;
+    }
+    out += "]}";
+    WiFi.scanDelete();
+    Serial.println(out);
     return;
   }
 
@@ -340,23 +368,31 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
 
 void maintainNetwork() {
   if (!WIFI_ENABLED && !wifiProvisioned) return;
+  bool nowConnected = (WiFi.status() == WL_CONNECTED);
+  if (nowConnected != lastWifiConnected) {
+    lastWifiConnected = nowConnected;
+    if (activePage == 'D') {
+      buildPageLayout();
+      updatePageValues();
+    }
+  }
   unsigned long now = millis();
-  if (WiFi.status() != WL_CONNECTED) {
+  if (!nowConnected) {
     if (now - lastNetRetry >= NET_RETRY_INTERVAL) {
       lastNetRetry = now;
       WiFi.begin(netSsid.c_str(), netPass.c_str());
     }
     return;
   }
-  if (!MQTT_ENABLED) return;
+  if (!MQTT_ENABLED && !wifiProvisioned) return;
   if (!mqtt.connected()) {
     if (now - lastNetRetry >= NET_RETRY_INTERVAL) {
       lastNetRetry = now;
-      String lwt = String("{\"device_id\":\"") + DEVICE_ID + "\",\"online\":false}";
-      if (mqtt.connect(DEVICE_ID, nullptr, nullptr, TOPIC_STATUS, 1, true, lwt.c_str())) {
-        String onlineMsg = String("{\"device_id\":\"") + DEVICE_ID + "\",\"online\":true}";
-        mqtt.publish(TOPIC_STATUS, onlineMsg.c_str(), true);
-        mqtt.subscribe(TOPIC_CMD);
+      String lwt = String("{\"device_id\":\"") + netDeviceId + "\",\"online\":false}";
+      if (mqtt.connect(netDeviceId.c_str(), nullptr, nullptr, topicStatus.c_str(), 1, true, lwt.c_str())) {
+        String onlineMsg = String("{\"device_id\":\"") + netDeviceId + "\",\"online\":true}";
+        mqtt.publish(topicStatus.c_str(), onlineMsg.c_str(), true);
+        mqtt.subscribe(topicCmd.c_str());
       }
     }
   } else {
@@ -678,7 +714,14 @@ void buildPageLayout() {
   } else if (activePage == 'D') {
     tft.setTextColor(ST77XX_CYAN, ST77XX_BLACK);
     tft.setCursor(8, 28); tft.printf("Dev : %s", netDeviceId.c_str());
-    tft.setCursor(8, 40); tft.printf("WiFi: %s", WiFi.status() == WL_CONNECTED ? netSsid.c_str() : "-");
+    tft.setCursor(8, 40);
+    if (!wifiProvisioned) {
+      tft.print("WiFi: -");
+    } else if (WiFi.status() == WL_CONNECTED) {
+      tft.printf("WiFi: %s (OK)", netSsid.c_str());
+    } else {
+      tft.printf("WiFi: %s (...)", netSsid.c_str());
+    }
     tft.setCursor(8, 52); tft.printf("ADS:%s RTC:%s SD:%s", adsReady ? "OK" : "-", rtcReady ? "OK" : "-", sdReady ? "OK" : "-");
     tft.setCursor(8, 64); tft.printf("DHT:%s H2O:%s Key:%s", dhtReady ? "OK" : "-", h2oReady ? "OK" : "-", keypadReady ? "OK" : "-");
   }

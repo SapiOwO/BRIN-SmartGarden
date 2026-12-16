@@ -31,6 +31,80 @@ tags:
 | **CS-14** | 1:1 FluffyTree Shaders (`three@0.186`), Sky Parity & HUD Cleanup | 2026-12-14 | Ported `fluffytree-threejs` grass/canopy/opaque shaders with `three@0.186` 6-arg `getShadow()`, Perlin wind, `rawHexColor`, removed Light/Dark mode, and wired `EN`/`ID` HUD copy |
 | **CS-15** | MicroSD Edge Buffer (`DUMP_SD`), Module Health & Idempotent Sync | 2026-12-15 | Added `/queue.jsonl` microSD buffering (`SD_CS=13`), `DUMP_SD` replay, `D:Sys` module readiness (`ADS`/`RTC`/`SD`/`DHT`/`H2O`), idempotent `insert_telemetry()`, and `Sync SD Logs` UI |
 | **CS-16** | TFT `B:H2O`/`D:Sys` Cleanup, NVS `device_id` & Connection UX | 2026-12-15 | Persisted `dev_id` in NVS `"net"` with runtime Wi-Fi/MQTT activation, moved `WaterT` to `B:H2O`, decluttered `D:Sys` (`OK`/`-`), and added Device Selector + Setup Guide |
+| **CS-17** | `maintainNetwork()` MQTT Fix, `SCAN_WIFI` & `Server / DB` | 2026-12-15 | Fixed `maintainNetwork()` `wifiProvisioned` + dynamic MQTT topics, added `SCAN_WIFI` SSID scanner + Hidden Network toggle, and renamed `Wi-Fi / WS` to `Server / DB` |
+| **CS-18** | ESP32 2.4 GHz WPA2 Radio Constraint & USB Wi-Fi TX Brownout Isolation | 2026-12-15 | Verified on-the-fly `SET_NET` + `SCAN_WIFI` (`SAPI-AMCS`), isolated `5 GHz`/`WPA3` AP incompatibility, and documented `LM2596` `5.0V` rail requirement for Wi-Fi TX |
+| **CS-19** | Real-Time Heartbeat (`GET /api/devices`), Auto-Connect & Unified Wi-Fi Dropdown | 2026-12-16 | Added `GET /api/devices` (`online <= 20s`), `DELETE /api/devices/{id}`, auto-connect WS, `ONLINE`/`OFFLINE` badge, `OK`/`ERR` diagnostics, and unified Wi-Fi dropdown |
+| **CS-20** | Isolated 3D Tree, Circular Gauges, Interactive Trend Chart & Demo Modes | 2026-12-16 | Isolated tree pivot in `SceneViewer.tsx`, added `64×64px` circular gauges, `DEMO-*` modes, `start_date`/`end_date` filtering, and full-width interactive Trend Chart |
+
+---
+
+## CS-20: Isolated 3D Tree, Circular Gauges, Interactive Trend Chart & Demo Modes
+### 1. What
+Isolated the 3D tree pivot in `SceneViewer.tsx` (hiding `landscape`/`grass`, removing `<Center>`), upgraded the Telemetry HUD to `w-[430px]` with `64×64px` SVG circular gauges + `DEMO-HEALTHY`/`DEMO-STRESSED`/`DEMO-CRITICAL` modes, added `start_date`/`end_date` filtering in `backend/`, and built a full-width `h-[380px]` interactive Trend Chart (click-to-isolate columns, wheel zoom, 24 h axis, crosshair tooltip) alongside unified full-screen `History`, `Setup`, and `System Version` views.
+### 2. Who
+3D Graphics, Backend & Frontend maintainers.
+### 3. When
+2026-12-16.
+### 4. Where
+`src/components/SceneViewer.tsx`, `src/app/page.tsx`, `backend/app.py`, `backend/services/timescaledb_service.py`.
+### 5. Why
+To provide an intuitive, consistent researcher experience with immediate visual health feedback (`DEMO-*`), clear circular gauges, and interactive multi-metric time-series inspection.
+### 6. How
+1. Hid `landscape`/`grass` meshes and removed `<Center>` in `SceneViewer.tsx`; set `DEFAULT_ZOOM = 0.45`.
+2. Added `start_date`/`end_date` SQL filtering in `timescaledb_service.py` and `app.py`.
+3. Built the `64×64px` circular gauges, `DEMO-*` state generator, full-width `h-[380px]` SVG Trend Chart, and unified `w-full` full-screen views in `page.tsx`.
+
+---
+
+## CS-19: Real-Time Heartbeat (`GET /api/devices`), Auto-Connect & Unified Wi-Fi Dropdown
+### 1. What
+Added `GET /api/devices` (`last_seen`, `age_seconds`, `online <= 20s`) and `DELETE /api/devices/{device_id}` in `backend/`, and upgraded `src/app/page.tsx` with auto-connect WebSocket + 5 s `/api/devices` polling, `ONLINE`/`OFFLINE (Last seen ...)` status pill, offline device removal, `OK`/`ERR` module diagnostics, and a unified `Wi-Fi Network` `<select>` dropdown with `+ Hidden Network`.
+### 2. Who
+Backend & Frontend maintainers.
+### 3. When
+2026-12-16.
+### 4. Where
+`backend/services/timescaledb_service.py`, `backend/app.py`, `backend/tests/test_backend.py`, `src/app/page.tsx`.
+### 5. Why
+Researchers needed automatic device discovery without manual `Server / DB` toggling, accurate `ONLINE`/`OFFLINE` heartbeat status, cleanup for legacy test IDs, and a cleaner single-dropdown Wi-Fi selector.
+### 6. How
+1. Implemented `list_devices()` and `delete_device()` in `timescaledb_service.py` + endpoints in `app.py` + `test_devices_list_and_delete`.
+2. Added auto-connect WS + 5 s `/api/devices` polling, `isOnline` badge, `Trash2` delete button, `OK`/`ERR` module badges, and unified `Wi-Fi Network` `<select>` in `page.tsx`.
+
+---
+
+## CS-18: ESP32 2.4 GHz WPA2 Radio Constraint & USB Wi-Fi TX Brownout Isolation
+### 1. What
+Verified `AMCS-DigitalTwin.ino` on the `ESP32 DevKitC V4` inside the Duradus enclosure using Web Serial `SCAN_WIFI` + `SET_NET` (`device_id`: `SAPI-AMCS`), achieving live `WiFi: <WIFI_SSID> (OK)` and module diagnostics (`ADS:OK`, `RTC:OK`, `DHT:OK`, `H2O:OK`, `Key:OK`, `WaterT: 21.1 C`) on the ST7735S TFT.
+### 2. Who
+Edge Hardware & Firmware maintainers.
+### 3. When
+2026-12-15.
+### 4. Where
+`firmware/AMCS-DigitalTwin/AMCS-DigitalTwin.ino`, `ESP32 DevKitC V4` + Duradus enclosure power bus.
+### 5. Why
+Initial Wi-Fi provisioning stalled because the target AP used `5 GHz` / `WPA3-Personal` (unsupported by ESP32's `2.4 GHz` `802.11 b/g/n` `WPA2` radio), and high-current Wi-Fi TX bursts over laptop USB power triggered brownout resets.
+### 6. How
+1. Switched the target AP to `2.4 GHz` `WPA2-Personal`, confirming immediate `WiFi: <WIFI_SSID> (OK)` on TFT `D:Sys`.
+2. Scheduled dedicated `LM2596` (`5.0 V` logic) and `XL4015` (`11.5–12.0 V` pump) buck regulation ahead of the 2026-12-17 BRIN installation.
+
+---
+
+## CS-17: `maintainNetwork()` MQTT Fix, `SCAN_WIFI` & `Server / DB`
+### 1. What
+Fixed `maintainNetwork()` in `AMCS-DigitalTwin.ino` to honor `wifiProvisioned` and dynamic `netDeviceId`/`topicStatus`/`topicCmd`, added `SCAN_WIFI` serial Wi-Fi discovery and live `D:Sys` Wi-Fi state (`-` / `(...)` / `(OK)`), and added `Scan Wi-Fi` dropdown + `Hidden Network` toggle + `Server / DB` label in `src/app/page.tsx`.
+### 2. Who
+Edge Firmware & Frontend maintainers.
+### 3. When
+2026-12-15.
+### 4. Where
+`firmware/AMCS-DigitalTwin/AMCS-DigitalTwin.ino`, `src/app/page.tsx`.
+### 5. Why
+`maintainNetwork()` blocked MQTT when `MQTT_ENABLED` was `false` even after `SET_NET`, and users needed Epson/Bambu-style Wi-Fi scanning + clear distinction between ESP32 Wi-Fi provisioning and browser-to-server `Server / DB` monitoring.
+### 6. How
+1. Updated `maintainNetwork()` to check `(!MQTT_ENABLED && !wifiProvisioned)` and connect/publish/subscribe using `netDeviceId`, `topicStatus`, and `topicCmd`.
+2. Added `SCAN_WIFI` handler (`WiFi.scanNetworks()`) and `lastWifiConnected` transition refresh on `D:Sys`.
+3. Added `Scan Wi-Fi` + `Hidden Network` toggle in `Setup` and renamed `Wi-Fi / WS` to `Server / DB`.
 
 ---
 

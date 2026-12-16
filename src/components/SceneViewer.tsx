@@ -154,7 +154,18 @@ function LoadedGltfModel({
 
   const { clonedScene, canopyCenterTargets } = useMemo(() => {
     const clone = scene.clone(true);
-    const box = new THREE.Box3().setFromObject(clone);
+    const treeBox = new THREE.Box3();
+    clone.traverse((obj) => {
+      if (!(obj as THREE.Mesh).isMesh) return;
+      const mesh = obj as THREE.Mesh;
+      const lower = mesh.name.toLowerCase();
+      if (lower.includes("landscape") || lower.includes("grass")) {
+        mesh.visible = false;
+      } else {
+        treeBox.expandByObject(mesh);
+      }
+    });
+    const box = treeBox.isEmpty() ? new THREE.Box3().setFromObject(clone) : treeBox;
     const size = box.getSize(new THREE.Vector3());
     const center = box.getCenter(new THREE.Vector3());
     const maxDim = Math.max(size.x, size.y, size.z, 0.001);
@@ -388,11 +399,7 @@ function LoadedGltfModel({
     };
   }, [clonedScene]);
 
-  return (
-    <Center>
-      <primitive object={clonedScene} />
-    </Center>
-  );
+  return <primitive object={clonedScene} />;
 }
 
 /**

@@ -347,17 +347,84 @@ def fetch_telemetry_history(
     device_id: str = "ESP32-AMCS-01",
     bucket_interval: str = "5m",
     limit: int = 100,
+    start_date: str | None = None,
+    end_date: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Fetch raw or time-bucketed historical averages with automatic date_trunc fallback."""
+    """Fetch raw or time-bucketed historical averages with optional date range."""
     if psycopg is None:
         return []
     use_ts = has_timescaledb_extension()
     sql = build_history_query(use_ts, bucket_interval=bucket_interval)
+    where_extra = ""
+    params: list[Any] = [device_id]
+    if start_date:
+        where_extra += " AND time >= %s::date"
+        params.append(start_date)
+    if end_date:
+        where_extra += " AND time < (%s::date + INTERVAL '1 day')"
+        params.append(end_date)
+    if where_extra:
+        sql = sql.replace("WHERE device_id = %s", f"WHERE device_id = %s{where_extra}")
+    params.append(limit)
     try:
         with psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=2) as conn:
             with conn.cursor() as cur:
-                cur.execute(sql, (device_id, limit))
+                cur.execute(sql, tuple(params))
                 return list(cur.fetchall())
     except Exception as exc:
         logger.warning("Telemetry history query failed: %s", exc)
         return []
+
+
+def list_devices() -> list[dict[str, Any]]:
+    """Return distinct device_id rows with last_seen ISO timestamp, age_seconds, and online flag (<= 20s)."""
+    if psycopg is None:
+        return []
+    sql = """
+        SELECT device_id, MAX(time) AS last_seen
+        FROM sensor_telemetry
+        GROUP BY device_id
+        ORDER BY last_seen DESC;
+    """
+    try:
+        with psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=2) as conn:
+            with conn.cursor() as cur:
+                cur.execute(sql)
+                rows = list(cur.fetchall())
+        now = datetime.now(timezone.utc)
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            ls = r["last_seen"]
+            if ls is None:
+                continue
+            if ls.tzinfo is None:
+                ls = ls.replace(tzinfo=timezone.utc)
+            age = max(0.0, (now - ls).total_seconds())
+            out.append(
+                {
+                    "device_id": r["device_id"],
+                    "last_seen": ls.isoformat(),
+                    "age_seconds": round(age, 1),
+                    "online": age <= 20.0,
+                }
+            )
+        return out
+    except Exception as exc:
+        logger.warning("List devices query failed: %s", exc)
+        return []
+
+
+def delete_device(device_id: str) -> int:
+    """Delete all stored telemetry rows for a given device_id."""
+    if psycopg is None:
+        return 0
+    try:
+        with psycopg.connect(DATABASE_URL, connect_timeout=2) as conn:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM sensor_telemetry WHERE device_id = %s;", (device_id,))
+                deleted = cur.rowcount or 0
+            conn.commit()
+        return deleted
+    except Exception as exc:
+        logger.warning("Delete device failed: %s", exc)
+        return 0
