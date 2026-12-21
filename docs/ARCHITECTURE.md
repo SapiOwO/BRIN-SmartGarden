@@ -71,7 +71,7 @@ flowchart LR
 
 ## 5. Serial / MQTT Wire Protocol (Firmware ⇄ Host)
 
-All traffic is newline-delimited RFC 8259 JSON at `115200 bps`. The same frames are used by the browser (Web Serial API), the FastAPI `serial_bridge`, and the MQTT topics (`brin/water/{device_id}/up/telemetry`, `.../down/cmd`).
+All traffic is newline-delimited RFC 8259 JSON at `115200 bps`. The same frames are used by the browser (Web Serial API), the FastAPI `serial_bridge`, and the MQTT topics (`brin/water/{device_id}/up/telemetry`, `.../down/cmd`). When a local gitignored `firmware/AMCS-DigitalTwin/secrets_tls.h` is present (`#if __has_include("secrets_tls.h")`), the ESP32 uses `WiFiClientSecure` mTLS on port `8883` with CA cert, client cert/key, broker auth, and NTP time sync (`configTime`); otherwise it falls back cleanly to plain `WiFiClient` on port `1883`.
 
 **Telemetry (ESP32 → host, every 1500 ms; buffered to microSD `/queue.jsonl` every 60 s when `SD_CS=13` is mounted):**
 ```json

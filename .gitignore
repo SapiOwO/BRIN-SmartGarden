@@ -22,3 +22,9 @@ logs/
 docs/AGENT_DIRECTIVES.md
 docs/SESSION_STATE.md
 docs/TOOLS.md
+
+# Local-only TLS certificates & secrets
+*.crt
+*.key
+*.pem
+firmware/**/secrets_tls.h

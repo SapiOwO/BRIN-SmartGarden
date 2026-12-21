@@ -35,6 +35,25 @@ tags:
 | **CS-18** | ESP32 2.4 GHz WPA2 Radio Constraint & USB Wi-Fi TX Brownout Isolation | 2026-12-15 | Verified on-the-fly `SET_NET` + `SCAN_WIFI` (`SAPI-AMCS`), isolated `5 GHz`/`WPA3` AP incompatibility, and documented `LM2596` `5.0V` rail requirement for Wi-Fi TX |
 | **CS-19** | Real-Time Heartbeat (`GET /api/devices`), Auto-Connect & Unified Wi-Fi Dropdown | 2026-12-16 | Added `GET /api/devices` (`online <= 20s`), `DELETE /api/devices/{id}`, auto-connect WS, `ONLINE`/`OFFLINE` badge, `OK`/`ERR` diagnostics, and unified Wi-Fi dropdown |
 | **CS-20** | Isolated 3D Tree, Circular Gauges, Interactive Trend Chart & Demo Modes | 2026-12-16 | Isolated tree pivot in `SceneViewer.tsx`, added `64×64px` circular gauges, `DEMO-*` modes, `start_date`/`end_date` filtering, and full-width interactive Trend Chart |
+| **CS-21** | Optional MQTTS mTLS (`:8883`) via Gitignored `secrets_tls.h` | 2026-12-21 | Added `WiFiClientSecure` mTLS + NTP sync guarded by `#if __has_include("secrets_tls.h")`, `.gitignore` protection for certs/keys, and `secrets_tls.example.h` |
+
+---
+
+## CS-21: Optional MQTTS mTLS (`:8883`) via Gitignored `secrets_tls.h`
+### 1. What
+Added optional mutual-TLS (`WiFiClientSecure`, port `8883`, CA + client cert/key + broker auth) and NTP time sync to `AMCS-DigitalTwin.ino`, protected by `#if __has_include("secrets_tls.h")`, with `.gitignore` rules for `*.crt`, `*.key`, `*.pem`, and `firmware/**/secrets_tls.h`, plus a safe placeholder template `secrets_tls.example.h`.
+### 2. Who
+Edge Firmware & Security maintainers.
+### 3. When
+2026-12-21.
+### 4. Where
+`.gitignore`, `firmware/AMCS-DigitalTwin/secrets_tls.example.h`, `firmware/AMCS-DigitalTwin/AMCS-DigitalTwin.ino`.
+### 5. Why
+Production EMQX telemetry requires encrypted mTLS transport on port `8883` with valid NTP system time for certificate date verification, without leaking certificates, private keys, or credentials to Git.
+### 6. How
+1. Ignored `*.crt`, `*.key`, `*.pem`, and `firmware/**/secrets_tls.h` in `.gitignore` and committed only `secrets_tls.example.h`.
+2. Guarded `WiFiClientSecure`, `setCACert`/`setCertificate`/`setPrivateKey`, and `MQTT_USER`/`MQTT_PASS` behind `#if __has_include("secrets_tls.h")`, falling back cleanly to plain `WiFiClient` `:1883` when absent.
+3. Added `configTime(7 * 3600, 0, "pool.ntp.org", "time.nist.gov")` upon Wi-Fi connect so TLS validity checks succeed.
 
 ---
 

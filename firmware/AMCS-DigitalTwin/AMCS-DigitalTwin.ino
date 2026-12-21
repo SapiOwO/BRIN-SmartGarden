@@ -16,6 +16,10 @@
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include <RTClib.h>
+#if __has_include("secrets_tls.h")
+  #include <WiFiClientSecure.h>
+  #include "secrets_tls.h"
+#endif
 #include <esp_task_wdt.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_ST7735.h>
@@ -32,8 +36,13 @@
 
 const char* WIFI_SSID     = "YOUR_WIFI_SSID";
 const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
+#if defined(MQTT_TLS_ENABLED) && MQTT_TLS_ENABLED
+const char* MQTT_BROKER   = MQTT_DEFAULT_BROKER;
+const uint16_t MQTT_PORT  = MQTT_DEFAULT_PORT;
+#else
 const char* MQTT_BROKER   = "192.168.1.100";
 const uint16_t MQTT_PORT  = 1883;
+#endif
 const char* DEVICE_ID     = "ESP32-AMCS-01";
 const char* TOPIC_TELEM   = "brin/water/ESP32-AMCS-01/up/telemetry";
 const char* TOPIC_CMD     = "brin/water/ESP32-AMCS-01/down/cmd";
@@ -82,8 +91,13 @@ String topicCmd    = TOPIC_CMD;
 String topicStatus = TOPIC_STATUS;
 bool wifiProvisioned = WIFI_ENABLED;
 
+#if defined(MQTT_TLS_ENABLED) && MQTT_TLS_ENABLED
+WiFiClientSecure espClient;
+#else
 WiFiClient espClient;
+#endif
 PubSubClient mqtt(espClient);
+bool ntpConfigured = false;
 
 char keys[19] = "D#0*C987B654A321NF";
 
@@ -371,6 +385,10 @@ void maintainNetwork() {
   bool nowConnected = (WiFi.status() == WL_CONNECTED);
   if (nowConnected != lastWifiConnected) {
     lastWifiConnected = nowConnected;
+    if (nowConnected && !ntpConfigured) {
+      configTime(7 * 3600, 0, "pool.ntp.org", "time.nist.gov");
+      ntpConfigured = true;
+    }
     if (activePage == 'D') {
       buildPageLayout();
       updatePageValues();
@@ -389,7 +407,12 @@ void maintainNetwork() {
     if (now - lastNetRetry >= NET_RETRY_INTERVAL) {
       lastNetRetry = now;
       String lwt = String("{\"device_id\":\"") + netDeviceId + "\",\"online\":false}";
-      if (mqtt.connect(netDeviceId.c_str(), nullptr, nullptr, topicStatus.c_str(), 1, true, lwt.c_str())) {
+#if defined(MQTT_TLS_ENABLED) && MQTT_TLS_ENABLED
+      bool ok = mqtt.connect(netDeviceId.c_str(), MQTT_USER, MQTT_PASS, topicStatus.c_str(), 1, true, lwt.c_str());
+#else
+      bool ok = mqtt.connect(netDeviceId.c_str(), nullptr, nullptr, topicStatus.c_str(), 1, true, lwt.c_str());
+#endif
+      if (ok) {
         String onlineMsg = String("{\"device_id\":\"") + netDeviceId + "\",\"online\":true}";
         mqtt.publish(topicStatus.c_str(), onlineMsg.c_str(), true);
         mqtt.subscribe(topicCmd.c_str());
@@ -543,6 +566,11 @@ void setup() {
   wifiProvisioned = WIFI_ENABLED || (netSsid.length() > 0 && netSsid != "YOUR_WIFI_SSID");
 
   if (wifiProvisioned) {
+#if defined(MQTT_TLS_ENABLED) && MQTT_TLS_ENABLED
+    espClient.setCACert(CA_CERT);
+    espClient.setCertificate(CLIENT_CERT);
+    espClient.setPrivateKey(CLIENT_KEY);
+#endif
     WiFi.mode(WIFI_STA);
     WiFi.begin(netSsid.c_str(), netPass.c_str());
     mqtt.setServer(netBroker.c_str(), MQTT_PORT);
