@@ -117,7 +117,7 @@ def test_history_query_timescaledb_and_fallback():
 def test_telemetry_export_csv_endpoint(monkeypatch):
     monkeypatch.setattr(
         "backend.app.fetch_telemetry_history",
-        lambda device_id, bucket_interval, limit: [
+        lambda device_id, bucket_interval, limit, start_date=None, end_date=None: [
             {
                 "bucket": "2026-12-08T10:00:00Z",
                 "device_id": device_id,
@@ -295,6 +295,7 @@ def test_parse_ver_tuple_and_dev_sha_comparison(monkeypatch):
                 }
             )
 
+    monkeypatch.setattr("backend.app.httpx.Client", _FakeClient)
     monkeypatch.setenv("GIT_SHA", "1111111")
     res_diff = client.get("/api/system/check-update?channel=dev").json()
     assert res_diff["update_available"] is True

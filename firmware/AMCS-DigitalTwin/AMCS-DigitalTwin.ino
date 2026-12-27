@@ -98,6 +98,7 @@ WiFiClient espClient;
 #endif
 PubSubClient mqtt(espClient);
 bool ntpConfigured = false;
+int lastMqttState = -999;
 
 char keys[19] = "D#0*C987B654A321NF";
 
@@ -261,6 +262,16 @@ void handleCommand(String line) {
     return;
   }
 
+  if (line.indexOf("PING_MQTT") >= 0) {
+    bool wOk = (WiFi.status() == WL_CONNECTED);
+    bool nOk = (time(nullptr) > 1700000000);
+    bool mOk = mqtt.connected();
+    String ipStr = wOk ? WiFi.localIP().toString() : "";
+    Serial.printf("{\"ack\":\"PING_MQTT\",\"wifi\":%d,\"ip\":\"%s\",\"ntp\":%d,\"mqtt\":%d,\"mqtt_rc\":%d,\"broker\":\"%s\",\"port\":%u}\n",
+                  wOk ? 1 : 0, ipStr.c_str(), nOk ? 1 : 0, mOk ? 1 : 0, mqtt.state(), netBroker.c_str(), (unsigned)MQTT_PORT);
+    return;
+  }
+
   if (line.indexOf("DUMP_SD") >= 0) {
     if (!sdReady) {
       Serial.println("{\"ack\":\"DUMP_SD\",\"status\":\"no_sd\",\"count\":0}");
@@ -416,6 +427,11 @@ void maintainNetwork() {
         String onlineMsg = String("{\"device_id\":\"") + netDeviceId + "\",\"online\":true}";
         mqtt.publish(topicStatus.c_str(), onlineMsg.c_str(), true);
         mqtt.subscribe(topicCmd.c_str());
+      }
+      int st = mqtt.state();
+      if (st != lastMqttState) {
+        lastMqttState = st;
+        Serial.printf("[MQTT] state=%d\n", st);
       }
     }
   } else {

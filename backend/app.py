@@ -125,8 +125,34 @@ class PumpOverrideRequest(BaseModel):
 
 
 @app.get("/health")
-def health_check() -> dict[str, str]:
-    return {"status": "ok", "service": "smartgarden-brin-backend"}
+def health_check() -> dict[str, Any]:
+    db_connected = False
+    db_version: str | None = None
+    try:
+        import psycopg
+        from backend.config import DATABASE_URL
+
+        with psycopg.connect(DATABASE_URL, connect_timeout=2) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT version();")
+                row = cur.fetchone()
+                if row and row[0]:
+                    parts = str(row[0]).split()
+                    if len(parts) >= 2:
+                        major = parts[1].split(".")[0]
+                        db_version = f"{parts[0]} {major}"
+                    else:
+                        db_version = str(row[0])[:24]
+                db_connected = True
+    except Exception:
+        db_connected = False
+        db_version = None
+    return {
+        "status": "ok",
+        "service": "smartgarden-brin-backend",
+        "db_connected": db_connected,
+        "db_version": db_version,
+    }
 
 
 def parse_ver_tuple(ver: str) -> tuple[int, ...]:

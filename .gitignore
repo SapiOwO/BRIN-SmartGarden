@@ -28,3 +28,6 @@ docs/TOOLS.md
 *.key
 *.pem
 firmware/**/secrets_tls.h
+
+# Excluded local files
+excludethis/

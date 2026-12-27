@@ -55,6 +55,11 @@ const COPY = {
     guideOptADesc: "Plug USB cable -> click Serial -> enter Wi-Fi & Server IP -> click Send to ESP32 (USB) -> click Sync SD Logs anytime to pull offline microSD records into PostgreSQL.",
     guideOptB: "Option B — Wi-Fi / MQTT (24/7 Autonomous Mode)",
     guideOptBDesc: "Run the Docker server (smartgarden-twin) on any lab PC/server -> enter that PC's IP in Server IP / Host once via USB -> ESP32 streams automatically over Wi-Fi and buffers to microSD whenever Wi-Fi drops.",
+    modeLocal: "Local / Docker",
+    modeOnline: "Online Server",
+    localConfirm: "Switch to Local / Docker? You can test against a local broker IP (port 1883) without using secrets_tls.h.",
+    onlineConfirm: "Switch to Online Server? For live testing, the device will use its compiled mTLS credentials from secrets_tls.h (port 8883).",
+    onlineNote: "Using local gitignored secrets_tls.h (mTLS port 8883). Raw broker IP and credentials are hidden.",
     copy: "Copy",
     copied: "Copied",
   },
@@ -91,6 +96,11 @@ const COPY = {
     guideOptADesc: "Colok kabel USB -> klik Serial -> isi Wi-Fi & IP Server -> klik Kirim ke ESP32 (USB) -> klik Sinkronisasi SD kapan saja untuk menarik log microSD ke PostgreSQL.",
     guideOptB: "Opsi B — Wi-Fi / MQTT (Mode Otomatis 24/7)",
     guideOptBDesc: "Jalankan server Docker (smartgarden-twin) di PC/server lab -> isi IP PC tersebut di Server IP / Host sekali lewat USB -> ESP32 mengirim data otomatis via Wi-Fi dan menyimpan ke microSD saat Wi-Fi terputus.",
+    modeLocal: "Lokal / Docker",
+    modeOnline: "Server Online",
+    localConfirm: "Beralih ke Lokal / Docker? Kamu bisa tes memakai IP broker lokal (port 1883) tanpa secrets_tls.h.",
+    onlineConfirm: "Beralih ke Server Online? Untuk tes live, perangkat akan memakai kredensial mTLS dari secrets_tls.h (port 8883).",
+    onlineNote: "Memakai secrets_tls.h lokal yang di-gitignore (mTLS port 8883). IP broker dan kredensial disembunyikan.",
     copy: "Salin",
     copied: "Tersalin",
   },
@@ -204,13 +214,20 @@ export default function HomePage() {
   const [hoveredNav, setHoveredNav] = useState<string | null>(null);
   const [clockNow, setClockNow] = useState<Date | null>(null);
   const [colonVisible, setColonVisible] = useState<boolean>(true);
+  const [nowTs, setNowTs] = useState<number>(0);
+  const [hudVisible, setHudVisible] = useState<boolean>(true);
   useEffect(() => {
-    queueMicrotask(() => setClockNow(new Date()));
+    queueMicrotask(() => {
+      setClockNow(new Date());
+      setNowTs(Date.now());
+    });
     const id = setInterval(() => setClockNow(new Date()), 30000);
     const blink = setInterval(() => setColonVisible((v) => !v), 1000);
+    const tick = setInterval(() => setNowTs(Date.now()), 2000);
     return () => {
       clearInterval(id);
       clearInterval(blink);
+      clearInterval(tick);
     };
   }, []);
 
@@ -232,7 +249,6 @@ export default function HomePage() {
   }, []);
   const t = COPY[lang];
   const [autoRotate, setAutoRotate] = useState<boolean>(false);
-  const [hudVisible, setHudVisible] = useState<boolean>(true);
   const [telemetryOpen, setTelemetryOpen] = useState<boolean>(false);
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [zoom, setZoom] = useState<number>(DEFAULT_ZOOM);
@@ -260,7 +276,21 @@ export default function HomePage() {
   const [scannedNetworks, setScannedNetworks] = useState<Array<{ ssid: string; rssi: number }>>([]);
   const [wifiScanning, setWifiScanning] = useState<boolean>(false);
   const [hiddenSsid, setHiddenSsid] = useState<boolean>(false);
+  const [mqttLog, setMqttLog] = useState<string[]>([]);
+  const [serverMode, setServerMode] = useState<"local" | "online">("local");
+  const [dbReachable, setDbReachable] = useState<boolean>(false);
+  const [dbVersion, setDbVersion] = useState<string | null>(null);
+  const [mqttState, setMqttState] = useState<"ok" | "connecting" | "err">("connecting");
   const [cfgCopied, setCfgCopied] = useState<string | null>(null);
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      const savedMode = localStorage.getItem("amcs_server_mode");
+      if (savedMode === "online" || savedMode === "local") {
+        setServerMode(savedMode);
+      }
+    });
+  }, []);
 
   useEffect(() => {
     queueMicrotask(() => {
@@ -327,9 +357,16 @@ export default function HomePage() {
 
   useEffect(() => {
     if (DEMO_TELEMETRY[activeDeviceId]) {
-      setTelemetry(DEMO_TELEMETRY[activeDeviceId]);
-      setHasSignal(true);
-      return;
+      let cancelled = false;
+      queueMicrotask(() => {
+        if (!cancelled) {
+          setTelemetry(DEMO_TELEMETRY[activeDeviceId]);
+          setHasSignal(true);
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
     }
     fetch(`${apiBase}/api/telemetry/latest?device_id=${encodeURIComponent(activeDeviceId)}`)
       .then((res) => (res.ok ? res.json() : null))
@@ -476,7 +513,14 @@ export default function HomePage() {
           if (!line.trim().startsWith("{")) continue;
           try {
             const data = JSON.parse(line);
-            if (data && typeof data === "object" && data.ack === "SCAN_WIFI") {
+            if (data && typeof data === "object" && data.ack === "PING_MQTT") {
+              const rc = Number(data.mqtt_rc ?? -99);
+              const rcLabel = rc === 0 ? "0=OK" : rc === -2 ? "-2=Unreachable" : rc === 4 || rc === 5 ? `${rc}=Auth Failed` : `${rc}`;
+              setMqttState(data.mqtt ? "ok" : rc === -2 || rc === 4 || rc === 5 ? "err" : "connecting");
+              const ts = new Date().toLocaleTimeString([], { hour12: false });
+              const entry = `[${ts}] WiFi:${data.wifi ? "OK" : "NO"} NTP:${data.ntp ? "OK" : "NO"} MQTT:${data.mqtt ? "OK" : "NO"} rc=${rcLabel} (${data.broker ?? ""}:${data.port ?? ""})`;
+              setMqttLog((prev) => [...prev.slice(-5), entry]);
+            } else if (data && typeof data === "object" && data.ack === "SCAN_WIFI") {
               setWifiScanning(false);
               if (Array.isArray(data.networks)) {
                 const nets = (data.networks as Array<{ ssid?: unknown; rssi?: unknown }>)
@@ -554,6 +598,21 @@ export default function HomePage() {
     await serialWriterRef.current.write(new TextEncoder().encode('{"cmd":"DUMP_SD"}\n'));
   };
 
+  useEffect(() => {
+    if (!serialConnected || !serialWriterRef.current) return;
+    const sendPing = () => {
+      serialWriterRef.current?.write(new TextEncoder().encode('{"cmd":"PING_MQTT"}\n')).catch(() => {});
+    };
+    const ts = new Date().toLocaleTimeString([], { hour12: false });
+    queueMicrotask(() => setMqttLog((prev) => [...prev.slice(-5), `[${ts}] USB: OK`]));
+    const first = setTimeout(sendPing, 1200);
+    const id = setInterval(sendPing, 12000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(id);
+    };
+  }, [serialConnected]);
+
   const triggerWifiScan = async () => {
     if (!serialWriterRef.current) {
       await connectWebSerial();
@@ -569,6 +628,21 @@ export default function HomePage() {
 
   useEffect(() => {
     const pollDevices = () => {
+      fetch(`${apiBase}/health`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((h) => {
+          if (h && typeof h.db_connected === "boolean") {
+            setDbReachable(h.db_connected);
+            setDbVersion(typeof h.db_version === "string" ? h.db_version : null);
+          } else {
+            setDbReachable(false);
+            setDbVersion(null);
+          }
+        })
+        .catch(() => {
+          setDbReachable(false);
+          setDbVersion(null);
+        });
       fetch(`${apiBase}/api/devices`)
         .then((res) => (res.ok ? res.json() : []))
         .then((list) => {
@@ -635,7 +709,7 @@ export default function HomePage() {
   const isOnline =
     Boolean(DEMO_TELEMETRY[activeDeviceId]) ||
     serialConnected ||
-    (lastPacketAt !== null && Date.now() - lastPacketAt <= 20000) ||
+    (lastPacketAt !== null && nowTs > 0 && nowTs - lastPacketAt <= 20000) ||
     Boolean(activeDevStatus?.online);
 
   const deleteSelectedDevice = async () => {
@@ -693,9 +767,16 @@ export default function HomePage() {
           water_temp: Number(((base.water_temp ?? 22) + wave * 0.2).toFixed(1)),
         };
       }).filter((r) => (startMs === null || r.tsMs >= startMs) && (endMs === null || r.tsMs <= endMs));
-      setHistoryRows(demoRows);
-      setHistoryLoading(false);
-      return;
+      let cancelledDemo = false;
+      queueMicrotask(() => {
+        if (!cancelledDemo) {
+          setHistoryRows(demoRows);
+          setHistoryLoading(false);
+        }
+      });
+      return () => {
+        cancelledDemo = true;
+      };
     }
     let cancelled = false;
     const qs = new URLSearchParams({
@@ -1392,6 +1473,72 @@ export default function HomePage() {
               </p>
             </div>
 
+            {/* Live Status Bar (DB / USB / MQTT / Modules) */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/5 px-4 py-3 font-mono text-xs">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className={dbReachable ? "text-emerald-300" : "text-red-300"}>
+                  DB: {dbReachable ? `OK${dbVersion ? ` (${dbVersion})` : ""}` : "DISCONNECTED"}
+                </span>
+                <span className="text-white/20">·</span>
+                <span className={serialConnected ? "text-emerald-300" : "text-zinc-400"}>
+                  USB: {serialConnected ? "OK" : "-"}
+                </span>
+                <span className="text-white/20">·</span>
+                <span
+                  className={
+                    mqttState === "ok" || Object.entries(deviceStatuses).some(([id, st]) => !DEMO_TELEMETRY[id] && st.online)
+                      ? "text-emerald-300"
+                      : mqttState === "err"
+                        ? "text-red-300"
+                        : "text-zinc-400"
+                  }
+                >
+                  MQTT:{" "}
+                  {mqttState === "ok" || Object.entries(deviceStatuses).some(([id, st]) => !DEMO_TELEMETRY[id] && st.online)
+                    ? "OK"
+                    : mqttState === "err"
+                      ? "ERR"
+                      : "-"}
+                </span>
+                <span className="text-white/20">·</span>
+                <span className="text-zinc-300">
+                  {["ads", "rtc", "sd", "dht", "h2o"]
+                    .map((k) => `${k.toUpperCase()}:${modulesStatus?.[k] === 1 ? "OK" : "-"}`)
+                    .join(" · ")}
+                </span>
+              </div>
+              <div className="flex items-center gap-1 rounded-lg border border-white/15 bg-zinc-900 p-0.5 text-xs font-sans">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (serverMode === "local") return;
+                    if (!window.confirm(t.localConfirm)) return;
+                    setServerMode("local");
+                    localStorage.setItem("amcs_server_mode", "local");
+                  }}
+                  className={`rounded-md px-2.5 py-1 font-medium transition ${
+                    serverMode === "local" ? "bg-white/20 text-white" : "text-zinc-400 hover:text-white"
+                  }`}
+                >
+                  {t.modeLocal}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (serverMode === "online") return;
+                    if (!window.confirm(t.onlineConfirm)) return;
+                    setServerMode("online");
+                    localStorage.setItem("amcs_server_mode", "online");
+                  }}
+                  className={`rounded-md px-2.5 py-1 font-medium transition ${
+                    serverMode === "online" ? "bg-emerald-500/25 text-emerald-300" : "text-zinc-400 hover:text-white"
+                  }`}
+                >
+                  {t.modeOnline}
+                </button>
+              </div>
+            </div>
+
             <div className="grid items-start gap-4 rounded-xl border border-white/10 bg-white/5 p-5 sm:grid-cols-2">
               <label className="space-y-1.5 text-sm">
                 <span className="font-medium">Wi-Fi Network</span>
@@ -1440,15 +1587,24 @@ export default function HomePage() {
                   className="w-full rounded-lg border border-white/15 bg-zinc-900 px-3.5 py-2 text-sm outline-none"
                 />
               </label>
-              <label className="space-y-1.5 text-sm">
-                <span className="font-medium">Server IP / Host (MQTT Broker)</span>
-                <input
-                  type="text"
-                  value={cfgHost}
-                  onChange={(e) => setCfgHost(e.target.value)}
-                  className="w-full rounded-lg border border-white/15 bg-zinc-900 px-3.5 py-2 text-sm outline-none"
-                />
-              </label>
+              {serverMode === "local" ? (
+                <label className="space-y-1.5 text-sm">
+                  <span className="font-medium">Server IP / Host (MQTT Broker)</span>
+                  <input
+                    type="text"
+                    value={cfgHost}
+                    onChange={(e) => setCfgHost(e.target.value)}
+                    className="w-full rounded-lg border border-white/15 bg-zinc-900 px-3.5 py-2 text-sm outline-none"
+                  />
+                </label>
+              ) : (
+                <div className="space-y-1.5 text-sm">
+                  <span className="font-medium">{t.modeOnline}</span>
+                  <div className="rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-3.5 py-2 text-xs text-emerald-200">
+                    {t.onlineNote}
+                  </div>
+                </div>
+              )}
               <label className="space-y-1.5 text-sm">
                 <span className="font-medium">Device ID</span>
                 <input
@@ -1491,7 +1647,11 @@ export default function HomePage() {
                     type="button"
                     onClick={async () => {
                       const cleanDevId = (cfgDeviceId || "ESP32-AMCS-01").replace(/\s+/g, "-");
-                      const cmd = JSON.stringify({ cmd: "SET_NET", ssid: cfgSsid, pass: cfgPass, broker: cfgHost, device_id: cleanDevId });
+                      const payloadObj =
+                        serverMode === "online"
+                          ? { cmd: "SET_NET", ssid: cfgSsid, pass: cfgPass, device_id: cleanDevId }
+                          : { cmd: "SET_NET", ssid: cfgSsid, pass: cfgPass, broker: cfgHost, device_id: cleanDevId };
+                      const cmd = JSON.stringify(payloadObj);
                       localStorage.setItem("amcs_net_cfg", JSON.stringify({ cfgSsid, cfgPass, cfgHost, cfgDeviceId: cleanDevId }));
                       if (!serialWriterRef.current) {
                         await connectWebSerial();
@@ -1517,7 +1677,11 @@ export default function HomePage() {
                     type="button"
                     onClick={() => {
                       const cleanDevId = (cfgDeviceId || "ESP32-AMCS-01").replace(/\s+/g, "-");
-                      const cmd = JSON.stringify({ cmd: "SET_NET", ssid: cfgSsid, pass: cfgPass, broker: cfgHost, device_id: cleanDevId });
+                      const payloadObj =
+                        serverMode === "online"
+                          ? { cmd: "SET_NET", ssid: cfgSsid, pass: cfgPass, device_id: cleanDevId }
+                          : { cmd: "SET_NET", ssid: cfgSsid, pass: cfgPass, broker: cfgHost, device_id: cleanDevId };
+                      const cmd = JSON.stringify(payloadObj);
                       localStorage.setItem("amcs_net_cfg", JSON.stringify({ cfgSsid, cfgPass, cfgHost, cfgDeviceId: cleanDevId }));
                       navigator.clipboard.writeText(cmd);
                       setCfgCopied("net");
@@ -1530,7 +1694,16 @@ export default function HomePage() {
                 </div>
               </div>
               <pre className="overflow-x-auto rounded-lg bg-black/50 p-3.5 font-mono text-sm">
-                {JSON.stringify({ cmd: "SET_NET", ssid: cfgSsid, pass: cfgPass, broker: cfgHost, device_id: (cfgDeviceId || "ESP32-AMCS-01").replace(/\s+/g, "-") })}
+                {JSON.stringify(
+                  serverMode === "online"
+                    ? { cmd: "SET_NET", ssid: cfgSsid, pass: cfgPass, device_id: (cfgDeviceId || "ESP32-AMCS-01").replace(/\s+/g, "-") }
+                    : { cmd: "SET_NET", ssid: cfgSsid, pass: cfgPass, broker: cfgHost, device_id: (cfgDeviceId || "ESP32-AMCS-01").replace(/\s+/g, "-") }
+                )}
+              </pre>
+              <pre className="overflow-x-auto rounded-lg border border-white/10 bg-black/60 p-3 font-mono text-xs leading-relaxed text-zinc-300">
+                {mqttLog.length > 0
+                  ? mqttLog.join("\n")
+                  : `DB:${dbReachable ? "OK" : "DISCONNECTED"} · USB:${serialConnected ? "OK" : "-"} · MQTT:${mqttState === "ok" ? "OK" : mqttState === "err" ? "ERR" : "-"} (waiting for Serial ping...)`}
               </pre>
             </div>
 
