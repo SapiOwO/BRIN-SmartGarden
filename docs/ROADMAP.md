@@ -56,7 +56,7 @@ tags:
 - [ ] Tag `v0.2.0` and confirm the GHCR image publishes and `docker run` starts end to end.
 
 ### Future 3D & UI Explorations (Post-v0.2.0)
-Reference stack inspired by `studio.warfarin.wiki`:
+Reference stack for future viewer enhancements:
 - **`camera-controls` (MIT):** Evaluate replacing `OrbitControls` with `CameraControls` from `@react-three/drei` in `src/components/SceneViewer.tsx` for smoother camera transitions (`setLookAt`), damping, and zoom clamping.
 - **`HarmonyOS Sans` font:** Evaluate as a clean geometric sans-serif alternative/pairing for telemetry HUD typography in `src/app/layout.tsx` (check license terms before bundling).
 - **`Svelte / SvelteKit` + `Bits UI` (MIT):** Reference only for a potential lightweight standalone 3D viewer experiment (do NOT migrate the main Next.js 16 + React Three Fiber app; for React equivalents use Radix UI / Base UI if needed).

@@ -593,14 +593,13 @@ export default function SceneViewer({
       dpr={[1, 2]}
       camera={{ position: [2.2, 1.35, -0.5], fov: 55, near: 0.05, far: 200 }}
       gl={{
+        alpha: true,
         antialias: true,
         toneMapping: THREE.ACESFilmicToneMapping,
         toneMappingExposure: 1.0,
       }}
       className="h-full w-full"
     >
-      <color attach="background" args={["#87CEEB"]} />
-      <fogExp2 attach="fog" args={["#87CEEB", 0.045]} />
       <DemandDriver
         autoRotate={autoRotate}
         zoom={zoom}
@@ -630,7 +629,7 @@ export default function SceneViewer({
       <directionalLight position={[-4.5, 4.0, -5.0]} intensity={0.75} color="#fef08a" />
       <ambientLight intensity={0.95} />
 
-      <Suspense fallback={<DefaultHydroponicModel growthStage={growthStage} healthScore={healthScore} />}>
+      <Suspense fallback={null}>
         <LoadedGltfModel
           url={modelUrl ?? "/assets/landscape-glb.glb"}
           healthScore={healthScore}

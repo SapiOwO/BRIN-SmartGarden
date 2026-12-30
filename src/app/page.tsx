@@ -55,10 +55,10 @@ const COPY = {
     guideOptADesc: "Plug USB cable -> click Serial -> enter Wi-Fi & Server IP -> click Send to ESP32 (USB) -> click Sync SD Logs anytime to pull offline microSD records into PostgreSQL.",
     guideOptB: "Option B — Wi-Fi / MQTT (24/7 Autonomous Mode)",
     guideOptBDesc: "Run the Docker server (smartgarden-twin) on any lab PC/server -> enter that PC's IP in Server IP / Host once via USB -> ESP32 streams automatically over Wi-Fi and buffers to microSD whenever Wi-Fi drops.",
-    modeLocal: "Local / Docker",
-    modeOnline: "Online Server",
-    localConfirm: "Switch to Local / Docker? You can test against a local broker IP (port 1883) without using secrets_tls.h.",
-    onlineConfirm: "Switch to Online Server? For live testing, the device will use its compiled mTLS credentials from secrets_tls.h (port 8883).",
+    modeLocal: "Debug Mode (USB)",
+    modeOnline: "Production (mTLS)",
+    localConfirm: "Switch to Debug Mode (USB)? Use this when plugged into USB Serial to diagnose probes or test against a local broker IP (port 1883).",
+    onlineConfirm: "Switch to Production (mTLS)? The device will use its compiled mTLS credentials from secrets_tls.h (port 8883).",
     onlineNote: "Using local gitignored secrets_tls.h (mTLS port 8883). Raw broker IP and credentials are hidden.",
     copy: "Copy",
     copied: "Copied",
@@ -96,10 +96,10 @@ const COPY = {
     guideOptADesc: "Colok kabel USB -> klik Serial -> isi Wi-Fi & IP Server -> klik Kirim ke ESP32 (USB) -> klik Sinkronisasi SD kapan saja untuk menarik log microSD ke PostgreSQL.",
     guideOptB: "Opsi B — Wi-Fi / MQTT (Mode Otomatis 24/7)",
     guideOptBDesc: "Jalankan server Docker (smartgarden-twin) di PC/server lab -> isi IP PC tersebut di Server IP / Host sekali lewat USB -> ESP32 mengirim data otomatis via Wi-Fi dan menyimpan ke microSD saat Wi-Fi terputus.",
-    modeLocal: "Lokal / Docker",
-    modeOnline: "Server Online",
-    localConfirm: "Beralih ke Lokal / Docker? Kamu bisa tes memakai IP broker lokal (port 1883) tanpa secrets_tls.h.",
-    onlineConfirm: "Beralih ke Server Online? Untuk tes live, perangkat akan memakai kredensial mTLS dari secrets_tls.h (port 8883).",
+    modeLocal: "Mode Debug (USB)",
+    modeOnline: "Produksi (mTLS)",
+    localConfirm: "Beralih ke Mode Debug (USB)? Pakai mode ini saat kabel USB tercolok untuk diagnosa sensor atau tes broker lokal (port 1883).",
+    onlineConfirm: "Beralih ke Produksi (mTLS)? Perangkat akan memakai kredensial mTLS dari secrets_tls.h (port 8883).",
     onlineNote: "Memakai secrets_tls.h lokal yang di-gitignore (mTLS port 8883). IP broker dan kredensial disembunyikan.",
     copy: "Salin",
     copied: "Tersalin",
@@ -802,7 +802,10 @@ export default function HomePage() {
 
   return (
     <main
-      className="relative h-screen w-screen overflow-hidden bg-[#87CEEB]"
+      className="relative h-screen w-screen overflow-hidden"
+      style={{
+        background: "linear-gradient(180deg, #303030 0%, #3d3d3d 45%, #4a4a4a 100%)",
+      }}
       onDragOver={(e) => {
         e.preventDefault();
         setIsDragging(true);
@@ -810,6 +813,13 @@ export default function HomePage() {
       onDragLeave={() => setIsDragging(false)}
       onDrop={handleDrop}
     >
+      {/* Subtle radial studio vignette */}
+      <div
+        className="pointer-events-none fixed inset-0 z-10"
+        style={{
+          background: "radial-gradient(140% 120% at 50% 45%, rgba(0,0,0,0) 55%, rgba(0,0,0,0.35) 100%)",
+        }}
+      />
       {/* Top-Center Penpot Header (Plant name in Ubuntu Mono + scientific name in MuseoModerno) */}
       {activeView === "twin" && (
         <header
@@ -902,24 +912,25 @@ export default function HomePage() {
       {(activeView === "twin" || updateModalOpen) && (
         <div className="fixed top-16 right-14 z-50 flex items-center gap-4">
           {!updateModalOpen && (
-            <>
         <div
-          className={`flex h-16 items-center gap-2 rounded-full border border-white/15 bg-black/65 p-2 text-zinc-200 shadow-xl backdrop-blur-md transition-opacity duration-1000 ${
+          className={`flex h-16 items-center gap-2 rounded-full border border-white/10 bg-[#18181b]/75 p-2 text-zinc-200 shadow-2xl backdrop-blur-xl transition-opacity duration-1000 ${
             hudVisible ? "opacity-100" : "pointer-events-none opacity-0"
           }`}
         >
-          <button
-            type="button"
-            onClick={connectWebSerial}
-            className={`flex h-12 items-center gap-2 rounded-full px-4 text-xs font-medium transition ${
-              serialConnected
-                ? "bg-emerald-500/25 text-emerald-300"
-                : "text-zinc-200 hover:bg-white/10"
-            }`}
-          >
-            <Usb className="h-5 w-5" />
-            <span>{serialConnected ? t.serialOn : t.serial}</span>
-          </button>
+          {serverMode === "local" && (
+            <button
+              type="button"
+              onClick={connectWebSerial}
+              className={`flex h-12 items-center gap-2 rounded-full px-4 text-xs font-medium transition ${
+                serialConnected
+                  ? "bg-emerald-500/25 text-emerald-300"
+                  : "text-zinc-200 hover:bg-white/10"
+              }`}
+            >
+              <Usb className="h-5 w-5" />
+              <span>{serialConnected ? t.serialOn : t.serial}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setHudVisible((v) => !v)}
@@ -928,51 +939,30 @@ export default function HomePage() {
           >
             {hudVisible ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
           </button>
+          <button
+            type="button"
+            onClick={() => setTelemetryOpen((v) => !v)}
+            title="Toggle Telemetry HUD"
+            className={`flex h-12 w-12 items-center justify-center rounded-full transition ${
+              telemetryOpen
+                ? "bg-white/20 text-white"
+                : "text-zinc-200 hover:bg-white/10"
+            }`}
+          >
+            <Activity className="h-5 w-5" />
+          </button>
+
+          <span className="h-6 w-px bg-white/15" />
+
+          <button
+            type="button"
+            onClick={() => setLang((l) => (l === "en" ? "id" : "en"))}
+            title="Switch Language (EN / ID)"
+            className="flex h-12 w-12 items-center justify-center rounded-full text-xs font-semibold text-zinc-200 transition hover:bg-white/10"
+          >
+            {lang.toUpperCase()}
+          </button>
         </div>
-
-        <div
-          className={`flex h-16 items-center gap-2 rounded-full border border-white/15 bg-black/65 p-2 text-zinc-200 shadow-xl backdrop-blur-md transition-opacity duration-1000 ${
-            hudVisible ? "opacity-100" : "pointer-events-none opacity-0"
-          }`}
-        >
-            <button
-              type="button"
-              onClick={() => setTelemetryOpen((v) => !v)}
-              title="Toggle Telemetry HUD"
-              className={`flex h-12 w-12 items-center justify-center rounded-full transition ${
-                telemetryOpen
-                  ? "bg-white/20 text-white"
-                  : "text-zinc-200 hover:bg-white/10"
-              }`}
-            >
-              <Activity className="h-5 w-5" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setAutoRotate((prev) => !prev)}
-              title="Toggle Auto-Rotate"
-              className={`flex h-12 w-12 items-center justify-center rounded-full transition ${
-                autoRotate
-                  ? "bg-white/20 text-white"
-                  : "text-zinc-200 hover:bg-white/10"
-              }`}
-            >
-              <RefreshCw className={`h-5 w-5 ${autoRotate ? "animate-spin" : ""}`} />
-            </button>
-
-            <span className="h-6 w-px bg-white/15" />
-
-            <button
-              type="button"
-              onClick={() => setLang((l) => (l === "en" ? "id" : "en"))}
-              title="Switch Language (EN / ID)"
-              className="flex h-12 w-12 items-center justify-center rounded-full text-xs font-semibold text-zinc-200 transition hover:bg-white/10"
-            >
-              {lang.toUpperCase()}
-            </button>
-          </div>
-            </>
           )}
 
         <button
@@ -1004,7 +994,7 @@ export default function HomePage() {
 
       {/* Collapsible Telemetry & Actuator HUD (anchored below top-right pill bar, matched width) */}
       {activeView === "twin" && hudVisible && telemetryOpen && !updateModalOpen && (
-        <aside className="fixed top-36 right-14 z-20 w-[430px] max-w-[calc(100vw-7rem)] rounded-2xl border border-white/15 bg-black/65 p-5 text-sm text-zinc-100 shadow-2xl backdrop-blur-md">
+        <aside className="fixed top-36 right-14 z-20 w-[430px] max-w-[calc(100vw-7rem)] rounded-2xl border border-white/10 bg-[#18181b]/75 p-5 text-sm text-zinc-100 shadow-2xl backdrop-blur-xl">
           <div className="mb-3 flex items-center justify-between gap-2">
             <span
               className={`rounded-full px-3 py-1 text-xs font-semibold tracking-wide uppercase ${
@@ -1473,39 +1463,45 @@ export default function HomePage() {
               </p>
             </div>
 
-            {/* Live Status Bar (DB / USB / MQTT / Modules) */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/5 px-4 py-3 font-mono text-xs">
-              <div className="flex flex-wrap items-center gap-3">
-                <span className={dbReachable ? "text-emerald-300" : "text-red-300"}>
-                  DB: {dbReachable ? `OK${dbVersion ? ` (${dbVersion})` : ""}` : "DISCONNECTED"}
+            {/* Live Status Chips (DB / USB / MQTT / Modules) */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#18181b]/80 px-4 py-3 backdrop-blur-xl">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 font-medium text-zinc-200">
+                  <span className={`h-2 w-2 rounded-full ${dbReachable ? "bg-emerald-400" : "bg-red-400"}`} />
+                  DB {dbReachable ? (dbVersion ? `· ${dbVersion}` : "OK") : "Offline"}
                 </span>
-                <span className="text-white/20">·</span>
-                <span className={serialConnected ? "text-emerald-300" : "text-zinc-400"}>
-                  USB: {serialConnected ? "OK" : "-"}
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 font-medium text-zinc-200">
+                  <span className={`h-2 w-2 rounded-full ${serialConnected ? "bg-emerald-400" : "bg-zinc-500"}`} />
+                  USB {serialConnected ? "Connected" : "Idle"}
                 </span>
-                <span className="text-white/20">·</span>
-                <span
-                  className={
-                    mqttState === "ok" || Object.entries(deviceStatuses).some(([id, st]) => !DEMO_TELEMETRY[id] && st.online)
-                      ? "text-emerald-300"
-                      : mqttState === "err"
-                        ? "text-red-300"
-                        : "text-zinc-400"
-                  }
-                >
-                  MQTT:{" "}
-                  {mqttState === "ok" || Object.entries(deviceStatuses).some(([id, st]) => !DEMO_TELEMETRY[id] && st.online)
-                    ? "OK"
-                    : mqttState === "err"
-                      ? "ERR"
-                      : "-"}
-                </span>
-                <span className="text-white/20">·</span>
-                <span className="text-zinc-300">
-                  {["ads", "rtc", "sd", "dht", "h2o"]
-                    .map((k) => `${k.toUpperCase()}:${modulesStatus?.[k] === 1 ? "OK" : "-"}`)
-                    .join(" · ")}
-                </span>
+                {(() => {
+                  const mqttOk =
+                    mqttState === "ok" ||
+                    Object.entries(deviceStatuses).some(([id, st]) => !DEMO_TELEMETRY[id] && st.online);
+                  return (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 font-medium text-zinc-200">
+                      <span className={`h-2 w-2 rounded-full ${mqttOk ? "bg-emerald-400" : mqttState === "err" ? "bg-red-400" : "bg-zinc-500"}`} />
+                      MQTT {mqttOk ? "Live" : mqttState === "err" ? "Error" : "Idle"}
+                    </span>
+                  );
+                })()}
+                <span className="mx-1 h-4 w-px bg-white/10" />
+                {(["ads", "rtc", "sd", "dht", "h2o"] as const).map((k) => {
+                  const ok = modulesStatus?.[k] === 1;
+                  return (
+                    <span
+                      key={k}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium uppercase ${
+                        ok
+                          ? "border-emerald-400/30 bg-emerald-500/15 text-emerald-300"
+                          : "border-white/10 bg-white/[0.03] text-zinc-400"
+                      }`}
+                    >
+                      <span className={`h-1.5 w-1.5 rounded-full ${ok ? "bg-emerald-400" : "bg-zinc-600"}`} />
+                      {k}
+                    </span>
+                  );
+                })}
               </div>
               <div className="flex items-center gap-1 rounded-lg border border-white/15 bg-zinc-900 p-0.5 text-xs font-sans">
                 <button
@@ -1539,7 +1535,41 @@ export default function HomePage() {
               </div>
             </div>
 
-            <div className="grid items-start gap-4 rounded-xl border border-white/10 bg-white/5 p-5 sm:grid-cols-2">
+            {serverMode === "online" ? (
+              <div className="space-y-4 rounded-xl border border-emerald-400/20 bg-emerald-500/10 p-6 text-sm text-emerald-100 backdrop-blur-xl">
+                <div>
+                  <p className="text-base font-semibold text-emerald-300">{t.modeOnline}</p>
+                  <p className="mt-1 text-zinc-200">{t.onlineNote}</p>
+                </div>
+                {(() => {
+                  const realDevices = Object.entries(deviceStatuses).filter(([id]) => !DEMO_TELEMETRY[id]);
+                  if (realDevices.length === 0) {
+                    return (
+                      <div className="rounded-lg border border-white/10 bg-black/30 px-4 py-3 text-xs text-zinc-300">
+                        0 devices connected to server yet.
+                      </div>
+                    );
+                  }
+                  return (
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {realDevices.map(([id, st]) => (
+                        <div
+                          key={id}
+                          className="flex items-center justify-between rounded-lg border border-white/10 bg-black/30 px-3.5 py-2.5 text-xs"
+                        >
+                          <span className="font-mono font-medium text-white">{id}</span>
+                          <span className={st.online ? "text-emerald-300" : "text-amber-300"}>
+                            {st.online ? "ONLINE" : st.last_seen ? `OFFLINE (${new Date(st.last_seen).toLocaleTimeString([], { hour12: false })})` : "OFFLINE"}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
+              </div>
+            ) : (
+            <>
+            <div className="grid items-start gap-4 rounded-xl border border-white/10 bg-[#18181b]/75 p-5 sm:grid-cols-2 backdrop-blur-xl">
               <label className="space-y-1.5 text-sm">
                 <span className="font-medium">Wi-Fi Network</span>
                 <div>
@@ -1737,6 +1767,8 @@ export default function HomePage() {
                 <li>All pump <code>-</code> leads tied directly to external battery <code>-</code> common</li>
               </ul>
             </div>
+            </>
+            )}
           </div>
         </section>
       )}

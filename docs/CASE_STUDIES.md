@@ -36,6 +36,25 @@ tags:
 | **CS-19** | Real-Time Heartbeat (`GET /api/devices`), Auto-Connect & Unified Wi-Fi Dropdown | 2026-12-16 | Added `GET /api/devices` (`online <= 20s`), `DELETE /api/devices/{id}`, auto-connect WS, `ONLINE`/`OFFLINE` badge, `OK`/`ERR` diagnostics, and unified Wi-Fi dropdown |
 | **CS-20** | Isolated 3D Tree, Circular Gauges, Interactive Trend Chart & Demo Modes | 2026-12-16 | Isolated tree pivot in `SceneViewer.tsx`, added `64×64px` circular gauges, `DEMO-*` modes, `start_date`/`end_date` filtering, and full-width interactive Trend Chart |
 | **CS-21** | Optional MQTTS mTLS (`:8883`) via Gitignored `secrets_tls.h` | 2026-12-21 | Added `WiFiClientSecure` mTLS + NTP sync guarded by `#if __has_include("secrets_tls.h")`, `.gitignore` protection for certs/keys, and `secrets_tls.example.h` |
+| **CS-22** | Matte Studio Palette, `Debug Mode` ↔ `Production (mTLS)` & Capsule HUD | 2026-12-31 | Applied matte `#303030–#4a4a4a` studio gradient + vignette, removed low-poly fallback flash, merged top-right into 1 capsule + Gear, and scoped Setup panels to `Debug Mode (USB)` |
+
+---
+
+## CS-22: Matte Studio Palette, `Debug Mode` ↔ `Production (mTLS)` & Capsule HUD
+### 1. What
+Updated `SceneViewer.tsx` and `page.tsx` to adopt a neutral matte `#303030 → #3d3d3d → #4a4a4a` gradient + radial vignette with `#18181b/75` glass HUD surfaces, removed the `DefaultHydroponicModel` `<Suspense>` fallback flash, merged the top-right bar into a single capsule + standalone Gear button (with `Serial (USB)` shown only in Debug Mode and `Auto-Rotate` removed), replaced the plain status line with pill chips, and hid USB/Wi-Fi/Docker/relay setup panels in `Production (mTLS)`.
+### 2. Who
+3D Graphics & Frontend maintainers.
+### 3. When
+2026-12-31.
+### 4. Where
+`src/components/SceneViewer.tsx`, `src/app/page.tsx`.
+### 5. Why
+The flat sky backdrop, cluttered top-right pill bars, plain text status line, and always-visible setup panels clashed with the production workflow where the server runs Docker and USB is only for debugging/provisioning.
+### 6. How
+1. Enabled `alpha: true` and `<Suspense fallback={null}>` in `SceneViewer.tsx`; removed `<color>` and `<fogExp2>`.
+2. Applied the matte studio gradient + radial vignette and `#18181b/75` glass HUD surfaces in `page.tsx` (leaving the clock untouched).
+3. Merged the top-right controls into 1 capsule + Gear button, switched labels to `Debug Mode (USB)` ↔ `Production (mTLS)` with two-way confirmation, and hid setup panels in `Production (mTLS)` while showing real connected devices.
 
 ---
 
