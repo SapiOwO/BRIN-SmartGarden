@@ -35,7 +35,7 @@ tags:
 - [x] Solder `DS18B20` header and `4.0 kΩ` pull-up, then verify `water_temp` is no longer `null`.
 - [ ] Move relay outputs from `USB Bench Mode (12V Rail Isolated)` to the live 12 V pump rail.
 - [ ] Optional `A2` turbidity sensor and 2-point pH recalibration against fresh buffers.
-- [ ] Optional ESP32 Wi-Fi + `PubSubClient` MQTT transport (`MQTT_ENABLED=true`).
+- [x] Optional ESP32 Wi-Fi + `PubSubClient` MQTT transport (`MQTT_ENABLED=true`, verified `WiFi:OK NTP:OK MQTT:OK rc=0` over MQTTS mTLS `:8883`).
 - [x] **Generic Firmware & Web Serial Provisioning:** Keep firmware as a generic flash-once image and provision `Wi-Fi SSID`, `Wi-Fi Password`, `Hidden SSID` flag, `Server IP / Broker`, and `Device ID` on the fly over USB Serial into NVS `Preferences`.
 
 ### Security & Encryption

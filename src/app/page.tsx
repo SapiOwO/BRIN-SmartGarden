@@ -1572,41 +1572,23 @@ export default function HomePage() {
             <div className="grid items-start gap-4 rounded-xl border border-white/10 bg-[#18181b]/75 p-5 sm:grid-cols-2 backdrop-blur-xl">
               <label className="space-y-1.5 text-sm">
                 <span className="font-medium">Wi-Fi Network</span>
-                <div>
-                  <select
-                    value={hiddenSsid ? "__HIDDEN__" : cfgSsid}
-                    onChange={(e) => {
-                      if (e.target.value === "__HIDDEN__") {
-                        setHiddenSsid(true);
-                      } else {
-                        setHiddenSsid(false);
-                        setCfgSsid(e.target.value);
-                      }
-                    }}
-                    className={`w-full border border-white/15 bg-zinc-900 px-3.5 py-2 text-sm outline-none ${
-                      hiddenSsid ? "rounded-t-lg border-b-white/10" : "rounded-lg"
-                    }`}
-                  >
-                    {scannedNetworks.map((n) => (
-                      <option key={n.ssid} value={n.ssid}>
-                        {n.ssid} ({n.rssi} dBm)
-                      </option>
-                    ))}
-                    {!scannedNetworks.some((n) => n.ssid === cfgSsid) && cfgSsid && (
-                      <option value={cfgSsid}>{cfgSsid}</option>
-                    )}
-                    <option value="__HIDDEN__">{t.hiddenNetwork}</option>
-                  </select>
-                  {hiddenSsid && (
-                    <input
-                      type="text"
-                      value={cfgSsid}
-                      onChange={(e) => setCfgSsid(e.target.value)}
-                      placeholder="Enter hidden SSID..."
-                      className="w-full rounded-b-lg border border-t-0 border-white/15 bg-zinc-900/90 px-3.5 py-2 text-sm outline-none"
-                    />
-                  )}
-                </div>
+                <input
+                  type="text"
+                  list="wifi-ssid-list"
+                  value={cfgSsid}
+                  onChange={(e) => setCfgSsid(e.target.value)}
+                  placeholder="Wi-Fi name (SSID)"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="w-full rounded-lg border border-white/15 bg-zinc-900 px-3.5 py-2 text-sm outline-none"
+                />
+                <datalist id="wifi-ssid-list">
+                  {scannedNetworks.map((n) => (
+                    <option key={n.ssid} value={n.ssid}>
+                      {n.rssi} dBm
+                    </option>
+                  ))}
+                </datalist>
               </label>
               <label className="space-y-1.5 text-sm">
                 <span className="font-medium">Wi-Fi Password</span>
@@ -1617,25 +1599,7 @@ export default function HomePage() {
                   className="w-full rounded-lg border border-white/15 bg-zinc-900 px-3.5 py-2 text-sm outline-none"
                 />
               </label>
-              {serverMode === "local" ? (
-                <label className="space-y-1.5 text-sm">
-                  <span className="font-medium">Server IP / Host (MQTT Broker)</span>
-                  <input
-                    type="text"
-                    value={cfgHost}
-                    onChange={(e) => setCfgHost(e.target.value)}
-                    className="w-full rounded-lg border border-white/15 bg-zinc-900 px-3.5 py-2 text-sm outline-none"
-                  />
-                </label>
-              ) : (
-                <div className="space-y-1.5 text-sm">
-                  <span className="font-medium">{t.modeOnline}</span>
-                  <div className="rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-3.5 py-2 text-xs text-emerald-200">
-                    {t.onlineNote}
-                  </div>
-                </div>
-              )}
-              <label className="space-y-1.5 text-sm">
+              <label className="space-y-1.5 text-sm sm:col-span-2">
                 <span className="font-medium">Device ID</span>
                 <input
                   type="text"
@@ -1677,10 +1641,7 @@ export default function HomePage() {
                     type="button"
                     onClick={async () => {
                       const cleanDevId = (cfgDeviceId || "ESP32-AMCS-01").replace(/\s+/g, "-");
-                      const payloadObj =
-                        serverMode === "online"
-                          ? { cmd: "SET_NET", ssid: cfgSsid, pass: cfgPass, device_id: cleanDevId }
-                          : { cmd: "SET_NET", ssid: cfgSsid, pass: cfgPass, broker: cfgHost, device_id: cleanDevId };
+                      const payloadObj = { cmd: "SET_NET", ssid: cfgSsid, pass: cfgPass, device_id: cleanDevId };
                       const cmd = JSON.stringify(payloadObj);
                       localStorage.setItem("amcs_net_cfg", JSON.stringify({ cfgSsid, cfgPass, cfgHost, cfgDeviceId: cleanDevId }));
                       if (!serialWriterRef.current) {
@@ -1707,10 +1668,7 @@ export default function HomePage() {
                     type="button"
                     onClick={() => {
                       const cleanDevId = (cfgDeviceId || "ESP32-AMCS-01").replace(/\s+/g, "-");
-                      const payloadObj =
-                        serverMode === "online"
-                          ? { cmd: "SET_NET", ssid: cfgSsid, pass: cfgPass, device_id: cleanDevId }
-                          : { cmd: "SET_NET", ssid: cfgSsid, pass: cfgPass, broker: cfgHost, device_id: cleanDevId };
+                      const payloadObj = { cmd: "SET_NET", ssid: cfgSsid, pass: cfgPass, device_id: cleanDevId };
                       const cmd = JSON.stringify(payloadObj);
                       localStorage.setItem("amcs_net_cfg", JSON.stringify({ cfgSsid, cfgPass, cfgHost, cfgDeviceId: cleanDevId }));
                       navigator.clipboard.writeText(cmd);
@@ -1724,11 +1682,12 @@ export default function HomePage() {
                 </div>
               </div>
               <pre className="overflow-x-auto rounded-lg bg-black/50 p-3.5 font-mono text-sm">
-                {JSON.stringify(
-                  serverMode === "online"
-                    ? { cmd: "SET_NET", ssid: cfgSsid, pass: cfgPass, device_id: (cfgDeviceId || "ESP32-AMCS-01").replace(/\s+/g, "-") }
-                    : { cmd: "SET_NET", ssid: cfgSsid, pass: cfgPass, broker: cfgHost, device_id: (cfgDeviceId || "ESP32-AMCS-01").replace(/\s+/g, "-") }
-                )}
+                {JSON.stringify({
+                  cmd: "SET_NET",
+                  ssid: cfgSsid,
+                  pass: cfgPass,
+                  device_id: (cfgDeviceId || "ESP32-AMCS-01").replace(/\s+/g, "-"),
+                })}
               </pre>
               <pre className="overflow-x-auto rounded-lg border border-white/10 bg-black/60 p-3 font-mono text-xs leading-relaxed text-zinc-300">
                 {mqttLog.length > 0

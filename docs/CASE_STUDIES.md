@@ -37,6 +37,26 @@ tags:
 | **CS-20** | Isolated 3D Tree, Circular Gauges, Interactive Trend Chart & Demo Modes | 2026-12-16 | Isolated tree pivot in `SceneViewer.tsx`, added `64×64px` circular gauges, `DEMO-*` modes, `start_date`/`end_date` filtering, and full-width interactive Trend Chart |
 | **CS-21** | Optional MQTTS mTLS (`:8883`) via Gitignored `secrets_tls.h` | 2026-12-21 | Added `WiFiClientSecure` mTLS + NTP sync guarded by `#if __has_include("secrets_tls.h")`, `.gitignore` protection for certs/keys, and `secrets_tls.example.h` |
 | **CS-22** | Matte Studio Palette, `Debug Mode` ↔ `Production (mTLS)` & Capsule HUD | 2026-12-31 | Applied matte `#303030–#4a4a4a` studio gradient + vignette, removed low-poly fallback flash, merged top-right into 1 capsule + Gear, and scoped Setup panels to `Debug Mode (USB)` |
+| **CS-23** | End-to-End MQTTS mTLS Verification & User-Oriented Setup | — | Locked `netBroker` to `MQTT_DEFAULT_BROKER`, removed `broker` from UI `SET_NET`, unified SSID input with `<datalist>`, added backend mTLS env support, and verified `WiFi:OK NTP:OK MQTT:OK rc=0` |
+
+---
+
+## CS-23: End-to-End MQTTS mTLS Verification & User-Oriented Setup
+### 1. What
+Locked `netBroker` to `MQTT_DEFAULT_BROKER` in firmware `setup()` when `MQTT_TLS_ENABLED` is enabled, removed the `Server IP / Host (MQTT Broker)` field and `"broker"` key from the UI `SET_NET` command, replaced the hidden-network dropdown toggle with a single `<input>` + `<datalist>` SSID field, and added optional mTLS listener configuration to `backend/config.py` and `backend/services/mqtt_bridge.py`.
+### 2. Who
+Edge Firmware, Backend & Frontend maintainers.
+### 3. When
+Current verification cycle.
+### 4. Where
+`firmware/AMCS-DigitalTwin/AMCS-DigitalTwin.ino`, `src/app/page.tsx`, `backend/config.py`, `backend/services/mqtt_bridge.py`.
+### 5. Why
+Stale NVS `broker` entries overrode compiled mTLS settings after `SET_NET`, hidden AP SSIDs slowed/stalled ESP32 association, a `MQTT_USER` spelling mismatch caused `rc=5 (Auth Failed)`, and the manual broker input cluttered the user-facing setup flow.
+### 6. How
+1. Guarded `netBroker` initialization in `setup()` with `#if defined(MQTT_TLS_ENABLED) && MQTT_TLS_ENABLED`.
+2. Removed the broker field and `"broker"` payload property from `src/app/page.tsx`, simplifying Wi-Fi selection to a single case-sensitive `<input list="wifi-ssid-list">`.
+3. Added optional `MQTT_USER`/`MQTT_PASS`/`MQTT_CLIENT_ID`/`MQTT_CA_CERT`/`MQTT_CLIENT_CERT`/`MQTT_CLIENT_KEY` env vars and console `[MQTT]` diagnostics in `mqtt_bridge.py`.
+4. Verified `WiFi:OK NTP:OK MQTT:OK rc=0` over USB diagnostics after disabling hidden SSID broadcast on the `2.4 GHz` `WPA2-Personal` hotspot and aligning `MQTT_USER` with the certificate identity.
 
 ---
 

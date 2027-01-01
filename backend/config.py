@@ -19,6 +19,12 @@ DATABASE_URL = os.getenv(
 MQTT_ENABLED = os.getenv("MQTT_ENABLED", "false").lower() in {"1", "true", "yes"}
 MQTT_BROKER = os.getenv("MQTT_BROKER", "localhost")
 MQTT_PORT = int(os.getenv("MQTT_PORT", "1883"))
+MQTT_USER = os.getenv("MQTT_USER", "")
+MQTT_PASS = os.getenv("MQTT_PASS", "")
+MQTT_CLIENT_ID = os.getenv("MQTT_CLIENT_ID", "smartgarden-web-listener")
+MQTT_CA_CERT = os.getenv("MQTT_CA_CERT", "")
+MQTT_CLIENT_CERT = os.getenv("MQTT_CLIENT_CERT", "")
+MQTT_CLIENT_KEY = os.getenv("MQTT_CLIENT_KEY", "")
 
 SERIAL_PORT = os.getenv("SERIAL_PORT", "")
 SERIAL_BAUD = int(os.getenv("SERIAL_BAUD", "115200"))

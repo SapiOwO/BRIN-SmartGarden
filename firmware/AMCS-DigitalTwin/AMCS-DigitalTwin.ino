@@ -1,15 +1,3 @@
-/**
- * SmartGarden BRIN - Hardened AMCS & Digital Twin Edge Firmware (ESP32 DevKitC V4)
- *
- * Features:
- * - Zero blocking delay() in loop(), async DS18B20 conversion (setWaitForConversion(false))
- * - 10s Hardware Task Watchdog (esp_task_wdt) + fail-safe Active-LOW relay boot
- * - I2C bus lockup recovery (9-clock SCL pulse + STOP) for ADS1115, PCF8574, DS3231
- * - 5-sample median + EMA (alpha = 0.25) signal conditioning on pH and TDS
- * - Dual-transport: 115200 bps USB Serial + non-blocking Wi-Fi / PubSubClient MQTT with LWT
- * - NVS-persisted screen rotation (*) and 2-point wet calibration (CALIBRATE command)
- */
-
 #include <Wire.h>
 #include <SPI.h>
 #include <SD.h>
@@ -575,7 +563,11 @@ void setup() {
   prefs.begin("net", true);
   netSsid     = prefs.getString("ssid", WIFI_SSID);
   netPass     = prefs.getString("pass", WIFI_PASSWORD);
+#if defined(MQTT_TLS_ENABLED) && MQTT_TLS_ENABLED
+  netBroker   = MQTT_DEFAULT_BROKER;
+#else
   netBroker   = prefs.getString("broker", MQTT_BROKER);
+#endif
   netDeviceId = prefs.getString("dev_id", DEVICE_ID);
   prefs.end();
   updateMqttTopics();
