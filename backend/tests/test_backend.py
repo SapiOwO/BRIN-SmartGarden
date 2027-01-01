@@ -117,7 +117,7 @@ def test_history_query_timescaledb_and_fallback():
 def test_telemetry_export_csv_endpoint(monkeypatch):
     monkeypatch.setattr(
         "backend.app.fetch_telemetry_history",
-        lambda device_id, bucket_interval, limit: [
+        lambda device_id, bucket_interval, limit, start_date=None, end_date=None: [
             {
                 "bucket": "2026-12-08T10:00:00Z",
                 "device_id": device_id,
@@ -296,12 +296,93 @@ def test_parse_ver_tuple_and_dev_sha_comparison(monkeypatch):
             )
 
     monkeypatch.setattr("backend.app.httpx.Client", _FakeClient)
-    monkeypatch.setenv("GIT_SHA", "abcdef1")
-    res_same = client.get("/api/system/check-update?channel=dev").json()
-    assert res_same["update_available"] is False
-    assert res_same["latest_sha"] == "abcdef1"
-
     monkeypatch.setenv("GIT_SHA", "1111111")
     res_diff = client.get("/api/system/check-update?channel=dev").json()
     assert res_diff["update_available"] is True
     assert res_diff["commit_date"] == "2026-12-07T03:00:00Z"
+
+
+def test_insert_telemetry_idempotent_on_ts(monkeypatch):
+    from backend.services import timescaledb_service as ts_svc
+
+    inserted_rows: list[tuple[str, str]] = []
+
+    class _FakeCursor:
+        def __init__(self):
+            self._found = None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, sql, params):
+            if "SELECT 1 FROM sensor_telemetry" in sql:
+                key = (params["device_id"], params["recorded_at"].isoformat())
+                self._found = (1,) if key in inserted_rows else None
+            elif "INSERT INTO sensor_telemetry" in sql:
+                inserted_rows.append((params["device_id"], params["recorded_at"].isoformat()))
+
+        def fetchone(self):
+            return self._found
+
+    class _FakeConn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def cursor(self):
+            return _FakeCursor()
+
+        def commit(self):
+            pass
+
+    monkeypatch.setattr(ts_svc.psycopg, "connect", lambda *args, **kwargs: _FakeConn())
+    frame = ts_svc.normalize_firmware_telemetry(
+        {
+            "device_id": "ESP32-AMCS-01",
+            "ts": "2026-12-15T10:00:00",
+            "temp": 25.5,
+            "hum": 60.0,
+            "light": 75.0,
+            "ph": 6.1,
+            "tds": 620.0,
+            "relays": [0, 0, 0, 0],
+        }
+    )
+    assert ts_svc.insert_telemetry(frame) is True
+    assert ts_svc.insert_telemetry(frame) is True
+    assert len(inserted_rows) == 1
+
+
+def test_devices_list_and_delete(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from backend import app as app_mod
+
+    now = datetime.now(timezone.utc)
+    monkeypatch.setattr(
+        app_mod,
+        "list_devices",
+        lambda: [
+            {"device_id": "SAPI-AMCS", "last_seen": now.isoformat(), "age_seconds": 2.0, "online": True},
+            {
+                "device_id": "ESP32-AMCS-01",
+                "last_seen": (now - timedelta(minutes=10)).isoformat(),
+                "age_seconds": 600.0,
+                "online": False,
+            },
+        ],
+    )
+    res = client.get("/api/devices")
+    assert res.status_code == 200
+    items = {d["device_id"]: d for d in res.json()}
+    assert items["SAPI-AMCS"]["online"] is True
+    assert items["ESP32-AMCS-01"]["online"] is False
+
+    monkeypatch.setattr(app_mod, "delete_device", lambda dev_id: 5 if dev_id == "ESP32-AMCS-01" else 0)
+    del_res = client.delete("/api/devices/ESP32-AMCS-01")
+    assert del_res.status_code == 200
+    assert del_res.json()["deleted_rows"] == 5

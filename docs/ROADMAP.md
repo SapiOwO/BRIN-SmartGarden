@@ -31,11 +31,17 @@ tags:
 
 ## Remaining Work
 ### Hardware
-- [ ] Flash `firmware/AMCS-DigitalTwin.ino` and run the first hardware-in-the-loop test (Web Serial → HUD → relay click, no pumps connected).
-- [ ] Solder `DS18B20` header and `4.0 kΩ` pull-up, then verify `water_temp` is no longer `null`.
+- [x] Flash `firmware/AMCS-DigitalTwin.ino` and run the first hardware-in-the-loop test (Web Serial → HUD → relay click, no pumps connected).
+- [x] Solder `DS18B20` header and `4.0 kΩ` pull-up, then verify `water_temp` is no longer `null`.
 - [ ] Move relay outputs from `USB Bench Mode (12V Rail Isolated)` to the live 12 V pump rail.
 - [ ] Optional `A2` turbidity sensor and 2-point pH recalibration against fresh buffers.
-- [ ] Optional ESP32 Wi-Fi + `PubSubClient` MQTT transport (`MQTT_ENABLED=true`).
+- [x] Optional ESP32 Wi-Fi + `PubSubClient` MQTT transport (`MQTT_ENABLED=true`, verified `WiFi:OK NTP:OK MQTT:OK rc=0` over MQTTS mTLS `:8883`).
+- [x] **Generic Firmware & Web Serial Provisioning:** Keep firmware as a generic flash-once image and provision `Wi-Fi SSID`, `Wi-Fi Password`, `Hidden SSID` flag, `Server IP / Broker`, and `Device ID` on the fly over USB Serial into NVS `Preferences`.
+
+### Security & Encryption
+- [x] **MQTTS (TLS `8883`) + Broker Auth:** Encrypt wireless ESP32 ↔ Mosquitto/EMQX telemetry and pump commands over Wi-Fi via optional gitignored `secrets_tls.h` (`WiFiClientSecure` mTLS + NTP time sync).
+- [ ] **HTTPS / WSS Reverse Proxy:** Serve Next.js and FastAPI WebSockets over TLS for remote LAN Web Serial & secure dashboard access.
+- [ ] **ESP32 NVS / Flash Encryption:** Protect stored Wi-Fi/MQTT credentials in flash against physical readout.
 
 ### Blender / 3D
 - [ ] Export 4 discrete botanical growth-stage `.glb` assets from Blender 5.3 (`Apply Modifiers`, Draco/Meshopt).
@@ -48,3 +54,10 @@ tags:
 
 ### Release
 - [ ] Tag `v0.2.0` and confirm the GHCR image publishes and `docker run` starts end to end.
+
+### Future 3D & UI Explorations (Post-v0.2.0)
+Reference stack for future viewer enhancements:
+- **`camera-controls` (MIT):** Evaluate replacing `OrbitControls` with `CameraControls` from `@react-three/drei` in `src/components/SceneViewer.tsx` for smoother camera transitions (`setLookAt`), damping, and zoom clamping.
+- **`HarmonyOS Sans` font:** Evaluate as a clean geometric sans-serif alternative/pairing for telemetry HUD typography in `src/app/layout.tsx` (check license terms before bundling).
+- **`Svelte / SvelteKit` + `Bits UI` (MIT):** Reference only for a potential lightweight standalone 3D viewer experiment (do NOT migrate the main Next.js 16 + React Three Fiber app; for React equivalents use Radix UI / Base UI if needed).
+- **Already in use:** `three.js` (MIT), `Tailwind CSS` (MIT), and `Lucide` (ISC) are already part of the current stack.

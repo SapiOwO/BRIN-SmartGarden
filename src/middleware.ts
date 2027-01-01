@@ -14,7 +14,7 @@ export function middleware(request: NextRequest) {
     `script-src ${scriptSrc}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
-    "connect-src 'self' ws: wss: http://localhost:8000 https://www.gstatic.com",
+    "connect-src 'self' blob: ws: wss: http://localhost:8000 https://www.gstatic.com",
     "worker-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",

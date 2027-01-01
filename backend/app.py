@@ -25,10 +25,12 @@ from backend.services.serial_bridge import SerialBridge
 from backend.services.yolo_service import analyze_plant_image
 from backend.services.timescaledb_service import (
     TelemetryPayload,
+    delete_device,
     fetch_latest_telemetry,
     fetch_telemetry_history,
     insert_actuator_log,
     insert_telemetry,
+    list_devices,
     stop_all_firmware_command,
     to_firmware_command,
     validate_pump_command,
@@ -123,8 +125,34 @@ class PumpOverrideRequest(BaseModel):
 
 
 @app.get("/health")
-def health_check() -> dict[str, str]:
-    return {"status": "ok", "service": "smartgarden-brin-backend"}
+def health_check() -> dict[str, Any]:
+    db_connected = False
+    db_version: str | None = None
+    try:
+        import psycopg
+        from backend.config import DATABASE_URL
+
+        with psycopg.connect(DATABASE_URL, connect_timeout=2) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT version();")
+                row = cur.fetchone()
+                if row and row[0]:
+                    parts = str(row[0]).split()
+                    if len(parts) >= 2:
+                        major = parts[1].split(".")[0]
+                        db_version = f"{parts[0]} {major}"
+                    else:
+                        db_version = str(row[0])[:24]
+                db_connected = True
+    except Exception:
+        db_connected = False
+        db_version = None
+    return {
+        "status": "ok",
+        "service": "smartgarden-brin-backend",
+        "db_connected": db_connected,
+        "db_version": db_version,
+    }
 
 
 def parse_ver_tuple(ver: str) -> tuple[int, ...]:
@@ -246,8 +274,16 @@ def get_history(
     device_id: str = "ESP32-AMCS-01",
     bucket: str = "5m",
     limit: int = 100,
+    start_date: str | None = None,
+    end_date: str | None = None,
 ) -> list[dict[str, Any]]:
-    return fetch_telemetry_history(device_id=device_id, bucket_interval=bucket, limit=limit)
+    return fetch_telemetry_history(
+        device_id=device_id,
+        bucket_interval=bucket,
+        limit=limit,
+        start_date=start_date,
+        end_date=end_date,
+    )
 
 
 @app.get("/api/telemetry/export.csv")
@@ -255,9 +291,17 @@ def export_telemetry_csv(
     device_id: str = "ESP32-AMCS-01",
     bucket: str = "raw",
     limit: int = 500,
+    start_date: str | None = None,
+    end_date: str | None = None,
 ) -> StreamingResponse:
     """Export historical telemetry rows as a downloadable CSV for researchers."""
-    rows = fetch_telemetry_history(device_id=device_id, bucket_interval=bucket, limit=limit)
+    rows = fetch_telemetry_history(
+        device_id=device_id,
+        bucket_interval=bucket,
+        limit=limit,
+        start_date=start_date,
+        end_date=end_date,
+    )
     buf = io.StringIO()
     fieldnames = [
         "bucket",
@@ -286,6 +330,32 @@ def export_telemetry_csv(
         media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="{device_id}_{bucket}_telemetry.csv"'},
     )
+
+
+@app.get("/api/devices")
+def get_devices() -> list[dict[str, Any]]:
+    devices = list_devices()
+    by_id = {d["device_id"]: d for d in devices}
+    for dev_id, cached in latest_cache.items():
+        if dev_id in by_id:
+            if isinstance(cached, dict) and "modules" in cached:
+                by_id[dev_id]["modules"] = cached["modules"]
+        else:
+            by_id[dev_id] = {
+                "device_id": dev_id,
+                "last_seen": cached.get("ts") if isinstance(cached, dict) else None,
+                "age_seconds": 0.0,
+                "online": True,
+                "modules": cached.get("modules") if isinstance(cached, dict) else None,
+            }
+    return list(by_id.values())
+
+
+@app.delete("/api/devices/{device_id}")
+def remove_device(device_id: str) -> dict[str, Any]:
+    deleted = delete_device(device_id)
+    latest_cache.pop(device_id, None)
+    return {"status": "deleted", "device_id": device_id, "deleted_rows": deleted}
 
 
 @app.post("/api/telemetry/ingest")
